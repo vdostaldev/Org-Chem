@@ -70,6 +70,9 @@ background-color:var(--paper);background-image:linear-gradient(var(--grid2) 1px,
 .slot.bad{color:var(--bad)}
 .slot.bad.none::before{content:"";display:inline-block;width:.45em;height:.1em;margin-left:2px;background:var(--bad)}
 .slot.bad{text-decoration:underline wavy var(--bad);text-underline-offset:4px}
+.atom.sk .c,.atom.sk .slot{opacity:0}
+.atom.sk::after{content:"";position:absolute;left:50%;top:50%;width:var(--hit,40px);height:var(--hit,40px);transform:translate(-50%,-50%);border-radius:50%}
+.deco{position:absolute;font-family:Literata,Georgia,serif;line-height:1;transform:translate(-50%,-50%);pointer-events:none;color:var(--ink)}
 .num{position:absolute;font-family:Literata,Georgia,serif;font-style:italic;font-weight:600;line-height:1;transform:translate(-50%,-50%);pointer-events:none;color:var(--ink)}
 .num.bad{color:var(--bad)}
 .arrow{position:absolute;border:0;background:none;padding:8px;line-height:0;color:var(--ink);cursor:pointer;transform:translate(-50%,-50%) rotate(var(--a))}
@@ -155,7 +158,7 @@ footer{position:sticky;bottom:0;margin:auto -16px 0;padding:10px 16px calc(10px 
   </div>
   <div class="bar"><b id="bar" style="width:0"></b></div>
   <div class="head"><h1 id="title">Doplň vodíky</h1><i id="stepNo">1/4</i></div>
-  <p class="sub"><span id="sub"></span> <button class="txt inl" id="ruleBtn" aria-expanded="false">pravidlo</button></p>
+  <p class="sub"><span id="sub"></span> <button class="txt inl" id="ruleBtn" aria-expanded="false">pravidlo</button> <button class="txt inl hide" id="skelBtn" aria-pressed="false">čárový vzorec</button></p>
   <p class="ruleText" id="ruleText"></p>
   <div class="stage" id="stage">
     <div class="board" id="board">
@@ -547,6 +550,8 @@ function closeSets(){$('#setSheet').classList.remove('show');store.set('nz-opt',
 const S={level:+store.get('nz-level',1)||1,streak:+store.get('nz-streak',0)||0,
   step:0,ok:false,final:false,h:{},sel:null,bad:new Set(),path:[],dir:null,lock:false,nm:null,badF:new Set(),helped:false};
 let SIDE={},M=null,SOL=null,ADJ=null,POS={},SC=60,FS=22,ATOM={},LINES=[],ORDER=[],MOLB=0;
+/* čárový vzorec: SKEL = uložená volba, S.skelVis = co je právě vidět, SKT = 0 plný … 1 čárový (během přechodu mezi) */
+let SKEL=!!store.get('nz-skel',false),SKT=0,DECO=[],SKANIM=false,SKTOK=0,SKBUILD=false;
 const RSTEPS={
  1:{t:'Základ',s:'Ťukni na cyklus.',r:'Když je v molekule cyklus, je základem názvu on. Všechno, co z něj trčí, jsou větve. Kmen dostane předponu cyklo-: cyklohexan, cyklopenten…'},
  2:{t:'Očíslování',s:'Ťukni na uhlík s číslem 1, pak na souseda s číslem 2.',r:'Číslo 1 dostane uhlík dvojné vazby, a pokud žádná není, uhlík s větví. Pak se pokračuje směrem, kterým vyjdou nižší čísla. U cykloalkenu je dvojná vazba vždy mezi 1 a 2, takže se její číslo nepíše. Jediná větev na cyklu se nečísluje.'},
@@ -575,6 +580,7 @@ function layout(){
   if(S.ring||S.step===3){const sh=nameEl.classList.contains('show'),cur=S.nm;S.nm=filledNm();nameEl.classList.add('show');renderName();
     fH=nameEl.offsetHeight;S.nm=cur;renderName();nameEl.classList.toggle('show',sh)}
   if(S.step===3)reserve=Math.max(reserve,fH);
+  if(S.skelVis)return layoutSkel(top,footH,extra,reserve);
   if(S.ring)return layoutRing(top,footH,extra,reserve,fH);
   const xs=M.atoms.map(a=>a.x),ys=M.atoms.map(a=>a.y);
   const minX=Math.min(...xs),maxX=Math.max(...xs),minY=Math.min(...ys),maxY=Math.max(...ys);
@@ -628,7 +634,73 @@ function layoutRing(top,footH,extra,reserve,fH){
   MOLB=(L.rows-1)*SC+oy+FS*.6;
   board.style.width=(L.cols-1)*SC+ox*2+SC*.2+'px';board.style.height=MOLB+FS*.9+extra+'px';
 }
+/* čárový vzorec: řetězec cik-cak po 120°, u trojné vazby přímka, větve ven na volnou stranu, cykly pravidelné */
+function skelGeo(flips,up){
+  const A=M.atoms,pos={},deco=[],PH=SOL.ph||null,phS=new Set(PH||[]);
+  const rot=(v,deg)=>{const r=deg*Math.PI/180,c=Math.cos(r),si=Math.sin(r);return {x:v.x*c-v.y*si,y:v.x*si+v.y*c}};
+  const unit=v=>{const l=Math.hypot(v.x,v.y)||1;return {x:v.x/l,y:v.y/l}};
+  const sp=id=>ADJ[id].some(e=>e.o===3);
+  let bi=0;
+  const placeRing=(R,st,from)=>{const k=R.length,Rr=1/(2*Math.sin(Math.PI/k)),d=unit({x:pos[st].x-from.x,y:pos[st].y-from.y}),c={x:pos[st].x+d.x*Rr,y:pos[st].y+d.y*Rr},i0=R.indexOf(st),a0=Math.atan2(pos[st].y-c.y,pos[st].x-c.x);
+    for(let j=0;j<k;j++){const id=R[(i0+j)%k],a=a0+2*Math.PI*j/k;pos[id]={x:c.x+Rr*Math.cos(a),y:c.y+Rr*Math.sin(a)}}};
+  const branch=(p,a,d,sg)=>{pos[a]={x:pos[p].x+d.x,y:pos[p].y+d.y};
+    if(phS.has(a)){placeRing(PH,a,pos[p]);return}
+    const ch=ADJ[a].filter(e=>pos[e.to]==null).map(e=>e.to);if(!ch.length)return;
+    if(ch.length===1){branch(a,ch[0],sp(a)?d:rot(d,60*sg),-sg);return}
+    if(ch.length===2){branch(a,ch[0],rot(d,60),-1);branch(a,ch[1],rot(d,-60),1);return}
+    ch.forEach((c,i)=>branch(a,c,rot(d,(i-1)*80),1))};
+  const subsOf=(id,dirs,u)=>{const sb=ADJ[id].filter(e=>pos[e.to]==null);
+    sb.sort((x,y)=>(y.o===2&&A[y.to].t==='O')-(x.o===2&&A[x.to].t==='O'));
+    sb.forEach((e,i)=>branch(id,e.to,dirs[Math.min(i,dirs.length-1)],flips[bi++%flips.length]||1))};
+  if(S.ring){
+    const R=S.ring,k=R.length,c={x:0,y:0};R.forEach(id=>{c.x+=A[id].x/k;c.y+=A[id].y/k});
+    const th=2*Math.PI*((S.rot||0)>>1)/k,co=Math.cos(th),si=Math.sin(th),mi=(S.rot||0)&1?-1:1;
+    R.forEach(id=>{const x=(A[id].x-c.x)*mi,y=A[id].y-c.y;pos[id]={x:x*co-y*si,y:x*si+y*co}});
+    R.forEach(id=>{const out=unit(pos[id]),n=ADJ[id].filter(e=>pos[e.to]==null).length;subsOf(id,n===1?[out]:[rot(out,35),rot(out,-35)])});
+  }else{
+    const P=S.path.length>1?S.path:SOL.best.P;
+    let d={x:Math.cos(Math.PI/6),y:up?-.5:.5};pos[P[0]]={x:0,y:0};
+    for(let k=0;k<P.length-1;k++){pos[P[k+1]]={x:pos[P[k]].x+d.x,y:pos[P[k]].y+d.y};if(!sp(P[k+1]))d={x:d.x,y:-d.y}}
+    P.forEach((id,k)=>{
+      if(P.length>1&&(k===0||k===P.length-1)){
+        const nb=pos[P[k===0?1:k-1]],u=unit({x:nb.x-pos[id].x,y:nb.y-pos[id].y}),c1=rot(u,120),c2=rot(u,-120),cont=Math.abs(c1.y)<Math.abs(c2.y)?c1:c2,vert=cont===c1?c2:c1;
+        const sb=ADJ[id].filter(e=>pos[e.to]==null),hasO=sb.some(e=>e.o===2&&A[e.to].t==='O'),ald=hasO&&!sb.some(e=>A[e.to].t==='OH')&&ADJ[id].filter(e=>isC(ADJ,e.to)).length<=1;
+        if(sp(id)){subsOf(id,[{x:-u.x,y:-u.y}]);return}
+        subsOf(id,sb.length>=2||hasO?[vert,cont,{x:-u.x,y:-u.y}]:[cont,vert]);
+        if(ald)deco.push({c:id,x:pos[id].x+cont.x*.8,y:pos[id].y+cont.y*.8});
+      }else if(k>0&&k<P.length-1){
+        const a=pos[P[k-1]],b=pos[P[k+1]],u1=unit({x:a.x-pos[id].x,y:a.y-pos[id].y}),u2=unit({x:b.x-pos[id].x,y:b.y-pos[id].y});
+        let out={x:-(u1.x+u2.x),y:-(u1.y+u2.y)};out=Math.hypot(out.x,out.y)<.1?{x:0,y:-1}:unit(out);
+        const n=ADJ[id].filter(e=>pos[e.to]==null).length;
+        subsOf(id,n===1?[out]:n===2?[rot(out,40),rot(out,-40)]:[rot(out,-70),out,rot(out,70)]);
+      }
+    });
+  }
+  A.forEach(a=>{if(!pos[a.id])pos[a.id]={x:0,y:0}});
+  return {pos,deco};
+}
+function skelBest(){
+  /* zkusí natočení větví a vybere rozložení, kde se atomy nejméně tlačí */
+  let best=null,bs=-1e9;const nb=M.atoms.length;
+  const combos=[];for(let m=0;m<32;m++)combos.push([0,1,2,3,4].map(i=>m>>i&1?-1:1));
+  for(const up of S.ring?[true]:[true,false])for(const f of combos){const g=skelGeo(f,up),pts=[...M.atoms.map(a=>g.pos[a.id]),...g.deco];
+    let mn=1e9;for(let i=0;i<pts.length;i++)for(let j=i+1;j<pts.length;j++){if(i<nb&&j<nb&&ADJ[i].some(e=>e.to===j))continue;mn=Math.min(mn,Math.hypot(pts[i].x-pts[j].x,pts[i].y-pts[j].y))}
+    const xs=pts.map(q=>q.x),ys=pts.map(q=>q.y),sc=Math.min(mn,.95)*10-(Math.max(...ys)-Math.min(...ys))*.3-(Math.max(...xs)-Math.min(...xs))*.1;
+    if(sc>bs+1e-6){bs=sc;best=g}}
+  return best;
+}
+function layoutSkel(top,footH,extra,reserve){
+  const g=skelBest(),pts=[...M.atoms.map(a=>g.pos[a.id]),...g.deco];
+  const minX=Math.min(...pts.map(q=>q.x)),minY=Math.min(...pts.map(q=>q.y)),wX=Math.max(...pts.map(q=>q.x))-minX,wY=Math.max(...pts.map(q=>q.y))-minY;
+  const availW=stage.clientWidth-12,availH=innerHeight-top-footH-reserve-extra-(S.step===3?8:0)-14;
+  let mx,my;
+  for(SC=72;;SC--){FS=Math.max(14,Math.min(28,SC*.5));mx=Math.max(FS*1.4,26);my=Math.max(FS*1.6,28);if(SC<=20||(wX*SC+2*mx<=availW&&wY*SC+2*my<=availH))break}
+  POS={};M.atoms.forEach(a=>POS[a.id]={x:(g.pos[a.id].x-minX)*SC+mx,y:(g.pos[a.id].y-minY)*SC+my});
+  DECO=g.deco.map(d=>({c:d.c,x:(d.x-minX)*SC+mx,y:(d.y-minY)*SC+my}));
+  MOLB=wY*SC+my*2;board.style.width=wX*SC+2*mx+'px';board.style.height=MOLB+extra+'px';
+}
 function boxOf(id){
+  if(S.skelVis&&SKT>=1&&!M.atoms[id].t){const p=POS[id];return {l:p.x-4,r:p.x+4,t:p.y-4,b:p.y+4}}
   const br=board.getBoundingClientRect(),a=ATOM[id],r=a.getBoundingClientRect(),s=a.querySelector('.slot').getBoundingClientRect();
   return {l:Math.min(r.left,s.width?s.left:1e9)-br.left,r:Math.max(r.right,s.width?s.right:-1e9)-br.left,t:r.top-br.top,b:r.bottom-br.top};
 }
@@ -638,32 +710,41 @@ function updateBonds(){
   if(!LINES.length)return;
   const BX={};M.atoms.forEach(a=>BX[a.id]=boxOf(a.id));
   LINES.forEach(L=>{const {a,b}=L.b,p=POS[a],q=POS[b],dx=q.x-p.x,dy=q.y-p.y,len=Math.hypot(dx,dy),ux=dx/len,uy=dy/len,nx=-uy,ny=ux;
-    const s=trim(a,ux,uy,BX[a]),e=trim(b,-ux,-uy,BX[b]);
+    const ka=M.atoms[a].t?1:1-SKT,kb=M.atoms[b].t?1:1-SKT,s=trim(a,ux,uy,BX[a])*ka,e=trim(b,-ux,-uy,BX[b])*kb;
     const ax=p.x+ux*s,ay=p.y+uy*s,bx=q.x-ux*e,by=q.y-uy*e;L.len=Math.max(1,Math.hypot(bx-ax,by-ay));L.seg={ax,ay,bx,by};
     if(L.rd){
       /* dvojná vazba v kruhu: hlavní čára na hraně, druhá kratší uvnitř kruhu */
-      const c=ringCenter(),sg=(c.x-(p.x+q.x)/2)*nx+(c.y-(p.y+q.y)/2)*ny>0?1:-1,d=Math.max(5,Math.min(6,FS*.2))*sg,cut=L.len*.15;
+      let c;if(L.rd===true)c=ringCenter(L.ring);else{const nbs=[...ADJ[a],...ADJ[b]].filter(x=>x.to!==a&&x.to!==b).map(x=>POS[x.to]);c=nbs.length?{x:nbs.reduce((t,v)=>t+v.x,0)/nbs.length,y:nbs.reduce((t,v)=>t+v.y,0)/nbs.length}:{x:(p.x+q.x)/2+nx,y:(p.y+q.y)/2+ny};
+        if(Math.abs((c.x-(p.x+q.x)/2)*nx+(c.y-(p.y+q.y)/2)*ny)<1)c={x:(p.x+q.x)/2+nx,y:(p.y+q.y)/2+ny}}
+      const sg=(c.x-(p.x+q.x)/2)*nx+(c.y-(p.y+q.y)/2)*ny>0?1:-1,d=Math.max(5,Math.min(6,FS*.2))*sg,cut=L.len*.15;
       const set=(l,x1,y1,x2,y2)=>{l.setAttribute('x1',x1);l.setAttribute('y1',y1);l.setAttribute('x2',x2);l.setAttribute('y2',y2)};
       set(L.ls[0],ax,ay,bx,by);L.lens=[L.len,Math.max(1,L.len-2*cut)];
       set(L.ls[1],ax+ux*cut+nx*d,ay+uy*cut+ny*d,bx-ux*cut+nx*d,by-uy*cut+ny*d);return}
     L.lens=L.ls.map(()=>L.len);
     L.ls.forEach((l,i)=>{const o=L.offs[i];l.setAttribute('x1',ax+nx*o);l.setAttribute('y1',ay+ny*o);l.setAttribute('x2',bx+nx*o);l.setAttribute('y2',by+ny*o)})});
+  DECO.forEach(d=>{if(!d.l)return;const p=POS[d.c],dx=d.x-p.x,dy=d.y-p.y,len=Math.hypot(dx,dy)||1,ux=dx/len,uy=dy/len,e=FS*.42;
+    d.seg={ax:p.x,ay:p.y,bx:d.x-ux*e,by:d.y-uy*e};d.l.setAttribute('x1',p.x);d.l.setAttribute('y1',p.y);d.l.setAttribute('x2',d.seg.bx);d.l.setAttribute('y2',d.seg.by)});
 }
 function build(animate){
   layout();
-  bondG.textContent='';atomL.textContent='';ATOM={};LINES=[];
-  M.atoms.forEach(a=>{const e=document.createElement('button');e.className='atom'+(a.t?' het':'');e.dataset.id=a.id;e.setAttribute('aria-label',a.t||'uhlík');
+  bondG.textContent='';atomL.textContent='';ATOM={};LINES=[];if(!S.skelVis)DECO=[];
+  if(SKANIM&&!SKBUILD){SKANIM=false;SKTOK++}
+  if(!SKANIM)SKT=S.skelVis?1:0;
+  const hit=Math.round(Math.max(24,Math.min(40,SC*.9)));
+  M.atoms.forEach(a=>{const e=document.createElement('button');e.className='atom'+(a.t?' het':'')+(S.skelVis&&!a.t?' sk':'');if(S.skelVis&&!a.t)e.style.setProperty('--hit',hit+'px');e.dataset.id=a.id;e.setAttribute('aria-label',a.t||'uhlík');
     e.style.left=POS[a.id].x+'px';e.style.top=POS[a.id].y+'px';e.style.fontSize=FS+'px';
     e.innerHTML=`<span class="c">${a.t||'C'}</span><span class="slot"></span>`;atomL.appendChild(e);ATOM[a.id]=e});
-  const rc=S.ring?ringCenter():null;
+  const RR=S.ring||SOL.ph||null,rc=RR?ringCenter(RR):null;
   SIDE={};M.atoms.forEach(a=>{if(a.t)return;let r=0,l=0;for(const e of ADJ[a.id]){const q=POS[e.to],p=POS[a.id],dx=q.x-p.x,dy=q.y-p.y;if(Math.abs(dy)<=Math.abs(dx)*1.2){if(dx>0)r++;else l++}}SIDE[a.id]=r>l?'L':'R';
     /* v kruhu vodíky ven, pokud tam nevede vazba */
-    if(rc&&S.ring.includes(a.id)){const dx=POS[a.id].x-rc.x;if(Math.abs(dx)>SC*.2){const o=dx<0?'L':'R';if(!(o==='L'?l:r))SIDE[a.id]=o}}});
+    if(rc&&RR.includes(a.id)){const dx=POS[a.id].x-rc.x;if(Math.abs(dx)>SC*.2){const o=dx<0?'L':'R';if(!(o==='L'?l:r))SIDE[a.id]=o}}});
   M.atoms.forEach(a=>paintSlot(a.id));
   const NS='http://www.w3.org/2000/svg';
-  const inR=new Set(S.ring||[]);
-  M.bonds.forEach(b=>{const rd=b.o===2&&inR.has(b.a)&&inR.has(b.b),offs=b.o===1?[0]:rd?[0,1]:b.o===2?[-3,3]:[-4.6,0,4.6];
-    LINES.push({b,offs,rd,len:1,lens:offs.map(()=>1),ls:offs.map(()=>{const l=document.createElementNS(NS,'line');l.setAttribute('class','bond');bondG.appendChild(l);return l})})});
+  const inR=new Set(RR||[]);
+  M.bonds.forEach(b=>{const rr=b.o===2&&inR.has(b.a)&&inR.has(b.b),rc2=!rr&&S.skelVis&&b.o===2&&!M.atoms[b.a].t&&!M.atoms[b.b].t,rd=rr?true:rc2?'chain':false,offs=b.o===1?[0]:rd?[0,1]:b.o===2?[-3,3]:[-4.6,0,4.6];
+    LINES.push({b,offs,rd,ring:rr?RR:null,len:1,lens:offs.map(()=>1),ls:offs.map(()=>{const l=document.createElementNS(NS,'line');l.setAttribute('class','bond');bondG.appendChild(l);return l})})});
+  DECO.forEach(d=>{const t=document.createElement('span');t.className='deco';t.textContent='H';t.style.left=d.x+'px';t.style.top=d.y+'px';t.style.fontSize=FS+'px';atomL.appendChild(t);d.el=t;
+    const l=document.createElementNS(NS,'line');l.setAttribute('class','bond');bondG.appendChild(l);d.l=l});
   updateBonds();paintHL();paintNums(false);
   if(animate)drawIn();
   placePop();
@@ -722,19 +803,22 @@ function ringShapes(P,pad,col){
   const hull=[...lo.slice(0,-1),...up.slice(0,-1)];
   return `<polygon points="${hull.map(q=>q.join(',')).join(' ')}" style="fill:${col};stroke:${col};stroke-width:${rr*2};stroke-linejoin:round"/>`;
 }
-function ringCenter(){const R=S.ring;return {x:R.reduce((s,id)=>s+POS[id].x,0)/R.length,y:R.reduce((s,id)=>s+POS[id].y,0)/R.length}}
+function skelShapes(P,pad,col){const w=Math.max(16,FS*.95)+pad*2;
+  return `<polyline points="${P.map(id=>POS[id].x+','+POS[id].y).join(' ')}" style="fill:none;stroke:${col};stroke-width:${w};stroke-linecap:round;stroke-linejoin:round"/>`}
+function ringCenter(R=S.ring){return {x:R.reduce((s,id)=>s+POS[id].x,0)/R.length,y:R.reduce((s,id)=>s+POS[id].y,0)/R.length}}
 function paintHL(){
   const P=S.path,mark=S.step===1&&!S.ok;
   for(const id in ATOM)ATOM[id].classList.toggle('on',mark&&P.length>1&&P.includes(+id));
   const pairs=new Set();if(mark)for(let i=0;i<P.length-1;i++){pairs.add(P[i]+'-'+P[i+1]);pairs.add(P[i+1]+'-'+P[i])}
   LINES.forEach(L=>{const o=pairs.has(L.b.a+'-'+L.b.b);L.ls.forEach(l=>l.classList.toggle('onp',o))});
   if(P.length<2||S.step===0){hlG.innerHTML='';return}
-  const shp=S.ring&&P.length===S.ring.length?ringShapes:chainShapes;
+  const shp=S.ring&&P.length===S.ring.length?ringShapes:S.skelVis?skelShapes:chainShapes;
   hlG.innerHTML=shp(P,3,mark?'var(--hl)':'var(--hlsoft)');
 }
 function rectDist(a,b){const dx=Math.max(a.l-b.r,b.l-a.r,0),dy=Math.max(a.t-b.b,b.t-a.b,0);if(!dx&&!dy)return -Math.min(Math.min(a.r,b.r)-Math.max(a.l,b.l),Math.min(a.b,b.b)-Math.max(a.t,b.t));return Math.hypot(dx,dy)}
 function segRect(g,r){let m=1e9;for(let i=0;i<=10;i++){const t=i/10,x=g.ax+(g.bx-g.ax)*t,y=g.ay+(g.by-g.ay)*t,dx=Math.max(r.l-x,0,x-r.r),dy=Math.max(r.t-y,0,y-r.b);m=Math.min(m,dx||dy?Math.hypot(dx,dy):-Math.min(x-r.l,r.r-x,y-r.t,r.b-y))}return m}
-function geo(){const BX={};M.atoms.forEach(a=>BX[a.id]=boxOf(a.id));return {BX,SEG:LINES.map(L=>L.seg).filter(Boolean),W:board.clientWidth,H:board.clientHeight}}
+function geo(){const BX={};M.atoms.forEach(a=>BX[a.id]=boxOf(a.id));DECO.forEach((d,i)=>{const h=FS*.45;BX['d'+i]={l:d.x-h,r:d.x+h,t:d.y-h,b:d.y+h}});
+  return {BX,SEG:[...LINES.map(L=>L.seg),...DECO.map(d=>d.seg)].filter(Boolean),W:board.clientWidth,H:board.clientHeight}}
 function clearance(box,G,placed){
   let c=1e9;for(const k in G.BX)c=Math.min(c,rectDist(box,G.BX[k]));
   for(const g of G.SEG)c=Math.min(c,segRect(g,box));
@@ -746,13 +830,16 @@ function ringCenterOf(){const R=S.ring;return R?{x:R.reduce((s,id)=>s+POS[id].x,
 function placeNum(id,txt,G,placed){
   const p=POS[id],fs=Math.max(13,FS*.55),w=fs*.6*String(txt).length+3,h=fs*.95;
   let pref={x:0,y:-1};
+  if(S.skelVis&&!(S.ring&&S.ring.includes(id))){let sx=0,sy=0;for(const e of ADJ[id]){const q=POS[e.to],L=Math.hypot(q.x-p.x,q.y-p.y)||1;sx+=(q.x-p.x)/L;sy+=(q.y-p.y)/L}const L=Math.hypot(sx,sy);if(L>.2)pref={x:-sx/L,y:-sy/L}}
   if(S.ring&&S.ring.includes(id)){const r=placeRingNum(id,fs,w,h,G,placed);if(r){placed.push(r.box);return {x:r.x,y:r.y,fs}}
     const c=ringCenterOf(),dx=c.x-p.x,dy=c.y-p.y,L=Math.hypot(dx,dy)||1;pref={x:dx/L,y:dy/L}}
   let best=null,bs=-1e9;
-  for(const r of [FS*.9,FS*1.12,FS*1.4])for(let k=0;k<24;k++){
+  const sk=S.skelVis;
+  for(const r of sk?[FS*.55,FS*.7,FS*.85,FS*1,FS*1.2,FS*1.45]:[FS*.9,FS*1.12,FS*1.4])for(let k=0;k<24;k++){
     const a=k*Math.PI/12,ux=Math.cos(a),uy=Math.sin(a),x=p.x+ux*r,y=p.y+uy*r,box={l:x-w/2,r:x+w/2,t:y-h/2,b:y+h/2};
     let sc=Math.min(clearance(box,G,placed),fs*.7)*10+(ux*pref.x+uy*pref.y)*fs*1.5-(r-FS*.9)*2;
-    if(S.ring&&S.ring.includes(id)){let dm=1e9;for(const a of M.atoms)if(a.id!==id)dm=Math.min(dm,Math.hypot(x-POS[a.id].x,y-POS[a.id].y));if(r/dm>.7)sc-=1e4}
+    /* číslo musí být zřetelně u svého atomu (v kruhu a v čárovém vzorci, kde uhlíky nemají popisek) */
+    if(sk||(S.ring&&S.ring.includes(id))){let dm=1e9;for(const a of M.atoms)if(a.id!==id)dm=Math.min(dm,Math.hypot(x-POS[a.id].x,y-POS[a.id].y));if(r/dm>(sk?.62:.7))sc-=1e4;if(sk)sc-=r/dm*fs}
     if(sc>bs){bs=sc;best={x,y,box}}}
   placed.push(best.box);return {x:best.x,y:best.y,fs};
 }
@@ -825,7 +912,33 @@ function paintHead(){
   $('#bar').style.width=((S.step-off+(S.ok?1:0))/tot*100)+'%';
   $('#lvl').value=S.level;
   $('#nameArea').classList.toggle('show',S.step===3);
+  const sb=$('#skelBtn');sb.classList.toggle('hide',S.step<2);sb.textContent=S.skelVis?'plný vzorec':'čárový vzorec';sb.setAttribute('aria-pressed',!!S.skelVis);
   paintFoot();
+}
+/* přepnutí plný ↔ čárový vzorec: atomy se posunou, popisky uhlíků plynule zmizí, vazby se přepočítávají každý snímek */
+function setSkel(on){
+  if(!!S.skelVis===on||!M)return;
+  const old={};M.atoms.forEach(a=>{const r=ATOM[a.id].getBoundingClientRect();old[a.id]={x:r.left+r.width/2,y:r.top+r.height/2}});
+  S.skelVis=on;paintHead();
+  if(RM.matches||!document.body.animate){build(false);paintFoot();return}
+  const tok=++SKTOK;SKANIM=true;SKT=on?0:1;SKBUILD=true;build(false);SKBUILD=false;paintFoot();
+  const FIN=POS;
+  const dur=440,easing='cubic-bezier(.4,0,.2,1)';let A0=null;
+  M.atoms.forEach(a=>{const e=ATOM[a.id],r=e.getBoundingClientRect(),x=r.left+r.width/2,y=r.top+r.height/2;
+    const an=e.animate([{translate:`${old[a.id].x-x}px ${old[a.id].y-y}px`},{translate:'0px 0px'}],{duration:dur,easing});A0=A0||an;
+    if(!a.t)e.querySelectorAll('.c,.slot').forEach(t=>t.animate([{opacity:on?1:0},{opacity:on?0:1}],{duration:dur*.85,easing:'ease'}))});
+  DECO.forEach(d=>d.el.animate([{opacity:0},{opacity:0,offset:.5},{opacity:1}],{duration:dur}));
+  anim(numL,[{opacity:0},{opacity:0,offset:.8},{opacity:1}],{duration:dur+160});
+  /* vazby a zvýraznění kreslí z okamžitých pozic atomů, cílové pozice (FIN) zůstávají nedotčené */
+  const frame=()=>{const br=board.getBoundingClientRect(),cur={};M.atoms.forEach(a=>{const r=ATOM[a.id].getBoundingClientRect();cur[a.id]={x:r.left+r.width/2-br.left,y:r.top+r.height/2-br.top}});
+    POS=cur;updateBonds();paintHL();POS=FIN};
+  const tick=()=>{
+    if(!SKANIM||tok!==SKTOK)return;
+    const pr=A0?A0.effect.getComputedTiming().progress:1,done=!A0||A0.playState==='finished'||pr==null;
+    SKT=done?(on?1:0):(on?pr:1-pr);
+    if(done){SKANIM=false;POS=FIN;updateBonds();paintHL();paintNums(false);return}
+    frame();requestAnimationFrame(tick)};
+  frame();requestAnimationFrame(tick);
 }
 function paintFoot(){
   const pri=$('#pri'),clr=$('#clr'),help=$('#help');
@@ -862,7 +975,7 @@ function newProblem(){
   closePick();
   const g=generate(S.level,OPT)||generate(1,OPT)||generate(1);M=g.m;SOL=g.sol;ADJ=SOL.adj;
   ORDER=M.atoms.filter(a=>!a.t).sort((a,b)=>a.y-b.y||a.x-b.x).map(a=>a.id);
-  Object.assign(S,{step:0,ok:false,final:false,h:{},sel:ORDER[0],bad:new Set(),path:[],dir:null,lock:false,nm:null,badF:new Set(),helped:false,ring:SOL.ring||null,arom:!!SOL.arom,r1:null,rot:null});
+  Object.assign(S,{step:0,ok:false,final:false,h:{},sel:ORDER[0],bad:new Set(),path:[],dir:null,lock:false,nm:null,badF:new Set(),helped:false,ring:SOL.ring||null,arom:!!SOL.arom,r1:null,rot:null,skelVis:false});SKANIM=false;DECO=[];
   if(!OPT.hyd){M.atoms.forEach(a=>{if(!a.t)S.h[a.id]=4-val(ADJ,a.id)});S.sel=null;S.step=1}
   hush();paintHead();build(true);paintFoot();
 }
@@ -872,6 +985,7 @@ function next(){
   S.step++;S.ok=false;hush();closePick();
   if(S.step===3){S.nm={subs:[{locs:[],mult:'',alk:''}],stem:'',bonds:[{locs:[],mult:'',end:''}],grp:{locs:[],mult:'',suf:''}};renderName()}
   paintHead();build(false);paintFoot();
+  if(S.step===2&&SKEL&&!S.skelVis)setSkel(true);
 }
 
 /* krok 0 */
@@ -1138,6 +1252,7 @@ $('#hpop').addEventListener('click',e=>{const b=e.target.closest('button[data-v]
 $('#pri').addEventListener('click',()=>{if(S.ok)return next();[checkH,checkChain,null,checkName][S.step]?.()});
 $('#clr').addEventListener('click',()=>{hush();if(S.step===1){S.path=[];paintHL()}if(S.step===3){S.nm={subs:[{locs:[],mult:'',alk:''}],stem:'',bonds:[{locs:[],mult:'',end:''}],grp:{locs:[],mult:'',suf:''}};S.badF.clear();renderName()}paintFoot()});
 $('#help').addEventListener('click',help);
+$('#skelBtn').addEventListener('click',()=>{SKEL=!S.skelVis;store.set('nz-skel',SKEL);setSkel(SKEL)});
 $('#setBtn').addEventListener('click',openSets);
 $('#setOk').addEventListener('click',closeSets);
 $('#setReset').addEventListener('click',()=>{OPT=Object.assign({},OPTDEF);renderSets()});
