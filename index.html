@@ -151,7 +151,7 @@ footer{position:sticky;bottom:0;margin:auto -16px 0;padding:10px 16px calc(10px 
 <body>
 <div class="app">
   <div class="top">
-    <span class="brand">Názvosloví<span class="ver" title="verze aplikace">v3.2</span></span>
+    <span class="brand">Názvosloví<span class="ver" title="verze aplikace">v3.3</span></span>
     <label class="lvl"><select id="lvl" aria-label="Obtížnost"><option value="1">lehké</option><option value="2">střední</option><option value="3">těžké</option><option value="4">extrém</option></select></label>
     <button class="txt" id="setBtn">nastavení</button>
     <button class="txt" id="newBtn">nový</button>
@@ -414,7 +414,22 @@ function genChain(level,o){
         if(!ok){sok=false;break}}
       if(!sok)continue;
     }
-    const ns=G?Math.max(0,(level===1?ri(0,1):level===2?ri(1,2):X?ri(2,4):ri(1,3))-sec.length):level===1?ri(1,2):level===2?ri(1,2):X?ri(3,5):ri(2,3);
+    /* fenyl nebo benzyl: jen u řetězce s hlavní skupinou, aby byl základem jednoznačně řetězec */
+    let ph=null;
+    if(G&&o.fenyl&&Math.random()<.45){
+      const bz=Math.random()<.5;
+      for(let k=0;k<40&&!ph;k++){
+        const p=ri(0,n-1),A=adjOf(m),sd=pick([1,-1]);
+        if(val(A,p)>3||atoms.some((a,i)=>i>=n&&Math.round(a.x)===p))continue;
+        const y0=sd*(bz?2:1),cells=[];for(let r=0;r<=(bz?4:3);r++)for(const dx of [-1,0,1])cells.push([p+dx,sd*(1+r)]);
+        if(cells.some(([x,y])=>occ.has(x+','+y))||!free(p,sd))continue;
+        let prev=p;if(bz){const c=add(p,sd);bonds.push({a:p,b:c,o:1});prev=c}
+        const yc=y0+sd*1.25,R=[];for(let j=0;j<6;j++){const th=-sd*Math.PI/2+j*Math.PI/3;R.push(add(p+Math.cos(th),yc+Math.sin(th)*1.25))}
+        bonds.push({a:prev,b:R[0],o:1});for(let j=0;j<6;j++)bonds.push({a:R[j],b:R[(j+1)%6],o:j%2?1:2});
+        cells.forEach(([x,y])=>occ.add(x+','+y));ph=bz?'benzyl':'fenyl';
+      }
+    }
+    const ns=G?Math.max(0,(level===1?ri(0,1):level===2?ri(1,2):X?ri(2,4):ri(1,3))-sec.length-(ph?1:0)):level===1?ri(1,2):level===2?ri(1,2):X?ri(3,5):ri(2,3);
     const pool=kindPool(level,o,false);
     const kinds=[];
     if(X&&!G){const main=pick(pool.filter(k=>k!=='b'));for(let s=0;s<ns;s++)kinds.push(Math.random()<.6?main:pick(pool))}
@@ -444,9 +459,10 @@ function genChain(level,o){
     }
     if(fail)continue;
     const sol=solve(m);
-    if(!sol||sol.best.len<(G?3:4)||sol.best.len>12||!allowed(sol,o))continue;
+    if(!sol||sol.best.len<(G?(ph?2:3):4)||sol.best.len>12||!allowed(sol,o))continue;
     if(G&&sol.best.cls!==G)continue;
     if(sol.best.subs.filter(x=>x.name==='hydroxy'||x.name==='oxo').length!==sec.length)continue;
+    if(ph&&(!sol.ph||!sol.best.subs.some(x=>x.name==='fenyl'||x.name==='benzyl')||sol.best.len<2))continue;
     if(G&&X){const cnt={};sol.best.subs.forEach(s=>cnt[s.name]=(cnt[s.name]||0)+1);if(sol.best.subs.length<2||Math.max(0,...Object.values(cnt))>4)continue}
     if(level===1&&sol.best.subs.length>2)continue;
     if(X&&!G){const cnt={};sol.best.subs.forEach(s=>cnt[s.name]=(cnt[s.name]||0)+1);const vals=Object.values(cnt);
@@ -531,6 +547,7 @@ const SETS=[
  {k:'cyclo',t:'Cykly',d:'cykloalkany a cykloalkeny, mezi ostatními příklady'},
  {k:'onlyCyclo',t:'Jen cykly',d:'každý příklad bude cyklus nebo benzen'},
  {k:'arom',t:'Areny',d:'benzen s větvemi, třeba 1,2-dimethylbenzen'},
+ {k:'fenyl',t:'Fenyl a benzyl jako substituent',d:'benzenové jádro jako předpona u řetězce s hlavní skupinou, třeba 2-fenylethan-1-ol'},
  {h:'Deriváty (extrém je dává skoro vždy, i když jsou tady vypnuté)'},
  {k:'halo',t:'Halogenderiváty',d:'předpony fluor, chlor, brom, jod'},
  {k:'ol',t:'Alkoholy',d:'skupina -OH, koncovka -ol'},
@@ -597,6 +614,16 @@ function layout(){
   POS={};M.atoms.forEach(a=>POS[a.id]={x:(a.x-minX)*SC+ox,y:(a.y-minY)*SY+oy});
   MOLB=(rows-1)*SY+oy+FS*.6;
   board.style.width=(cols-1)*SC+ox*2+SC*.2+'px';board.style.height=MOLB+FS*1.5+extra+'px';
+  if(SOL.ph){
+    /* benzenové jádro jako substituent: pravidelný šestiúhelník bez ohledu na svislé zmáčknutí řetězce */
+    const R=SOL.ph,a0=R.find(id=>ADJ[id].some(e=>!R.includes(e.to))),q=ADJ[a0].find(e=>!R.includes(e.to)).to,i0=R.indexOf(a0);
+    const dx=POS[a0].x-POS[q].x,dy=POS[a0].y-POS[q].y,L=Math.hypot(dx,dy)||1,E=SC,c={x:POS[a0].x+dx/L*E,y:POS[a0].y+dy/L*E},t0=Math.atan2(-dy,-dx);
+    for(let j=0;j<6;j++){const id=R[(i0+j)%6],t=t0+j*Math.PI/3;POS[id]={x:c.x+E*Math.cos(t),y:c.y+E*Math.sin(t)}}
+    const xs=M.atoms.map(a=>POS[a.id].x),ys=M.atoms.map(a=>POS[a.id].y),mx=Math.min(...xs),my=Math.min(...ys);
+    M.atoms.forEach(a=>{POS[a.id].x+=ox-mx;POS[a.id].y+=oy-my});
+    MOLB=Math.max(...ys)-my+oy+FS*.6;
+    board.style.width=Math.max(...xs)-mx+ox*2+SC*.2+'px';board.style.height=MOLB+FS*1.5+extra+'px';
+  }
 }
 /* cyklus: stejné měřítko vodorovně i svisle; hrana kruhu se natáhne na f a vazby větví podle směru, aby se na ně vešly popisky.
    rot = otočení o celé dílky kruhu (případně zrcadlově), takže kruh vypadá stejně, jen větve míří tam, kde je víc místa */
