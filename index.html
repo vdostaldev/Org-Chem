@@ -151,7 +151,7 @@ footer{position:sticky;bottom:0;margin:auto -16px 0;padding:10px 16px calc(10px 
 <body>
 <div class="app">
   <div class="top">
-    <span class="brand">Názvosloví<span class="ver" title="verze aplikace">v3.3</span></span>
+    <span class="brand">Názvosloví<span class="ver" title="verze aplikace">v3.4</span></span>
     <label class="lvl"><select id="lvl" aria-label="Obtížnost"><option value="1">lehké</option><option value="2">střední</option><option value="3">těžké</option><option value="4">extrém</option></select></label>
     <button class="txt" id="setBtn">nastavení</button>
     <button class="txt" id="newBtn">nový</button>
@@ -316,7 +316,7 @@ function solve(m){
   const nm=buildName(best);
   return {best,adj,name:nm.str,tokens:nm.tokens,...(ph?{ph}:{})};
 }
-const OPTDEF={hyd:true,dbl:true,tri:true,multi:true,longAlk:true,iso:true,cyclo:false,onlyCyclo:false,arom:false,halo:false,ol:false,onal:false,acid:false,pred:true,fenyl:false};
+const OPTDEF={hyd:true,dbl:true,tri:true,multi:true,longAlk:true,iso:true,cyclo:false,onlyCyclo:false,arom:false,halo:false,ol:false,onal:false,acid:false,pred:true,fenyl:false,xhal:false,xder:true};
 function allowed(sol,o){
   const b=sol.best,names=new Set(b.subs.map(s=>s.name));
   if(!o.longAlk&&[...names].some(n=>['ethyl','propyl','butyl'].includes(n)))return false;
@@ -341,11 +341,19 @@ function kindPool(level,o,ring){
   if(o.longAlk)p.push(...(level===1?['e']:ring?['e','e','p']:['e','e','p','b']));
   if(o.iso&&level>1)p.push('i');
   if(o.halo)p.push('Cl','Br','F','I','Cl','Br');
+  if(o.xhal)p.push('Cl','Br','F','I','Cl','Br','I','F');
   return p;
 }
+/* volby platí vždy: halogeny se samy nezapnou; extrém zapne skupiny -OH, =O, -COOH jen s volbou xder */
 function generate(level,o){
   o=Object.assign({},OPTDEF,o||{});
-  if(level===4&&!(o.ol||o.onal||o.acid))o=Object.assign(o,{ol:true,onal:true,acid:true,halo:true,pred:true});
+  if(o.xhal)o.halo=true;
+  if(level===4&&o.xder&&!(o.ol||o.onal||o.acid))o=Object.assign(o,{ol:true,onal:true,acid:true});
+  let r=null;
+  for(let t=0;t<(o.xhal?60:1);t++){r=gen1(level,o);if(r&&(!o.xhal||r.m.atoms.some(a=>HALS.includes(a.t))))return r}
+  return o.xhal?null:r;
+}
+function gen1(level,o){
   const cats=[];
   if(!o.onlyCyclo){cats.push('chain','chain');if(o.ol||o.onal||o.acid)cats.push('chain');if(level===4)cats.push('chain','chain','chain')}
   if(o.cyclo)cats.push('ring');
@@ -548,15 +556,18 @@ const SETS=[
  {k:'onlyCyclo',t:'Jen cykly',d:'každý příklad bude cyklus nebo benzen'},
  {k:'arom',t:'Areny',d:'benzen s větvemi, třeba 1,2-dimethylbenzen'},
  {k:'fenyl',t:'Fenyl a benzyl jako substituent',d:'benzenové jádro jako předpona u řetězce s hlavní skupinou, třeba 2-fenylethan-1-ol'},
- {h:'Deriváty (extrém je dává skoro vždy, i když jsou tady vypnuté)'},
+ {h:'Deriváty'},
  {k:'halo',t:'Halogenderiváty',d:'předpony fluor, chlor, brom, jod'},
+ {k:'xhal',t:'Halogen v každém příkladu',d:'aspoň jeden fluor, chlor, brom nebo jod, na každé obtížnosti'},
  {k:'ol',t:'Alkoholy',d:'skupina -OH, koncovka -ol'},
  {k:'onal',t:'Aldehydy a ketony',d:'skupina =O, koncovky -al a -on'},
  {k:'acid',t:'Karboxylové kyseliny',d:'skupina -COOH, kyselina …ová'},
- {k:'pred',t:'Deriváty i jako předpona (hydroxy-, oxo-)',d:'hlavní skupina je přípona, skupiny s nižší prioritou jdou do předpon'}
+ {k:'pred',t:'Deriváty i jako předpona (hydroxy-, oxo-)',d:'hlavní skupina je přípona, skupiny s nižší prioritou jdou do předpon'},
+ {h:'Extrém'},
+ {k:'xder',t:'Vždy skupiny -OH, =O, -COOH',d:'když jsou alkoholy, aldehydy, ketony i kyseliny výš vypnuté, extrém je zapne; halogeny ne'}
 ];
 let setSnap='';
-const EFF=()=>S.level===4&&!(OPT.ol||OPT.onal||OPT.acid)?Object.assign({},OPT,{ol:true,onal:true,acid:true,halo:true,pred:true}):OPT;
+const EFF=()=>Object.assign({},OPT,S.level===4&&OPT.xder&&!(OPT.ol||OPT.onal||OPT.acid)?{ol:true,onal:true,acid:true}:{},OPT.xhal?{halo:true}:{});
 function renderSets(){
   $('#setList').innerHTML=SETS.map(x=>x.h?`<p class="sethead">${x.h}</p>`:`<div class="set"><span>${x.t}<small>${x.d}</small></span><button class="sw" role="switch" data-k="${x.k}" aria-checked="${!!OPT[x.k]}"${(x.k==='multi'&&!OPT.dbl&&!OPT.tri)||(x.k==='onlyCyclo'&&!OPT.cyclo&&!OPT.arom)||(x.k==='pred'&&!OPT.ol&&!OPT.onal&&!OPT.acid)?' disabled':''} aria-label="${x.t}"></button></div>`).join('');
 }
@@ -1000,7 +1011,7 @@ function hush(){$('#msg').classList.remove('show');hideFb()}
 /* ---------- průběh ---------- */
 function newProblem(){
   closePick();
-  const g=generate(S.level,OPT)||generate(1,OPT)||generate(1);M=g.m;SOL=g.sol;ADJ=SOL.adj;
+  const g=generate(S.level,OPT)||generate(1,OPT)||generate(1,{...OPT,xhal:false})||generate(1);M=g.m;SOL=g.sol;ADJ=SOL.adj;
   ORDER=M.atoms.filter(a=>!a.t).sort((a,b)=>a.y-b.y||a.x-b.x).map(a=>a.id);
   Object.assign(S,{step:0,ok:false,final:false,h:{},sel:ORDER[0],bad:new Set(),path:[],dir:null,lock:false,nm:null,badF:new Set(),helped:false,ring:SOL.ring||null,arom:!!SOL.arom,r1:null,rot:null,skelVis:false});SKANIM=false;DECO=[];
   if(!OPT.hyd){M.atoms.forEach(a=>{if(!a.t)S.h[a.id]=4-val(ADJ,a.id)});S.sel=null;S.step=1}
@@ -1283,7 +1294,7 @@ $('#skelBtn').addEventListener('click',()=>{SKEL=!S.skelVis;store.set('nz-skel',
 $('#setBtn').addEventListener('click',openSets);
 $('#setOk').addEventListener('click',closeSets);
 $('#setReset').addEventListener('click',()=>{OPT=Object.assign({},OPTDEF);renderSets()});
-$('#setList').addEventListener('click',e=>{const b=e.target.closest('.sw');if(!b||b.disabled)return;const k=b.dataset.k;OPT[k]=!OPT[k];if(!OPT.cyclo&&!OPT.arom)OPT.onlyCyclo=false;renderSets()});
+$('#setList').addEventListener('click',e=>{const b=e.target.closest('.sw');if(!b||b.disabled)return;const k=b.dataset.k;OPT[k]=!OPT[k];if(!OPT.cyclo&&!OPT.arom)OPT.onlyCyclo=false;if(k==='xhal'&&OPT.xhal)OPT.halo=true;if(k==='halo'&&!OPT.halo)OPT.xhal=false;renderSets()});
 $('#fbHelp').addEventListener('click',help);
 $('#fbBtn').addEventListener('click',()=>{if(S.ok){hideFb();return next()}const a=fbAfter;fbAfter=null;hideFb();a&&a()});
 $('#ruleBtn').addEventListener('click',()=>{const o=$('#ruleText').classList.toggle('open');$('#ruleBtn').setAttribute('aria-expanded',o);build(false);paintFoot()});
