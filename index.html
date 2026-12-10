@@ -72,6 +72,7 @@ background-color:var(--paper);background-image:linear-gradient(var(--grid2) 1px,
 .slot.bad{text-decoration:underline wavy var(--bad);text-underline-offset:4px}
 .atom.sk .c,.atom.sk .slot{opacity:0}
 .atom.sk::after{content:"";position:absolute;left:50%;top:50%;width:var(--hit,40px);height:var(--hit,40px);transform:translate(-50%,-50%);border-radius:50%}
+.ringc{fill:none;stroke:var(--ink);stroke-width:1.5}
 .deco{position:absolute;font-family:Literata,Georgia,serif;line-height:1;transform:translate(-50%,-50%);pointer-events:none;color:var(--ink)}
 .num{position:absolute;font-family:Literata,Georgia,serif;font-style:italic;font-weight:600;line-height:1;transform:translate(-50%,-50%);pointer-events:none;color:var(--ink)}
 .num.bad{color:var(--bad)}
@@ -316,7 +317,7 @@ function solve(m){
   const nm=buildName(best);
   return {best,adj,name:nm.str,tokens:nm.tokens,...(ph?{ph}:{})};
 }
-const OPTDEF={hyd:true,dbl:true,tri:true,multi:true,longAlk:true,iso:true,cyclo:false,onlyCyclo:false,arom:false,halo:false,ol:false,onal:false,acid:false,pred:true,fenyl:false,xhal:false,xder:true};
+const OPTDEF={hyd:true,dbl:true,tri:true,multi:true,longAlk:true,iso:true,cyclo:false,onlyCyclo:false,arom:false,halo:false,ol:false,onal:false,acid:false,pred:true,fenyl:false,xhal:false,xder:true,ringStyle:'circle',poly:true};
 function allowed(sol,o){
   const b=sol.best,names=new Set(b.subs.map(s=>s.name));
   if(!o.longAlk&&[...names].some(n=>['ethyl','propyl','butyl'].includes(n)))return false;
@@ -580,6 +581,11 @@ const S={level:+store.get('nz-level',1)||1,streak:+store.get('nz-streak',0)||0,
 let SIDE={},M=null,SOL=null,ADJ=null,POS={},SC=60,FS=22,ATOM={},LINES=[],ORDER=[],MOLB=0;
 /* čárový vzorec: SKEL = uložená volba, S.skelVis = co je právě vidět, SKT = 0 plný … 1 čárový (během přechodu mezi) */
 let SKEL=!!store.get('nz-skel',false),SKT=0,DECO=[],SKANIM=false,SKTOK=0,SKBUILD=false;
+/* aromatické kruhy (benzen, fenyl, polycykly): v zápisu s kroužkem jednoduché hrany a kružnice uvnitř každého kruhu */
+let CIRC=[];
+const circOn=()=>OPT.ringStyle!=='kekule';
+function aromRings(){if(!SOL)return [];if(SOL.polyR)return SOL.polyR;if(SOL.arom&&SOL.ring)return [SOL.ring];if(SOL.ph)return [SOL.ph];return []}
+const inCycle=(R,a,b)=>{const i=R.indexOf(a),j=R.indexOf(b),k=R.length;return i>=0&&j>=0&&((i+1)%k===j||(j+1)%k===i)};
 const RSTEPS={
  1:{t:'Základ',s:'Ťukni na cyklus.',r:'Když je v molekule cyklus, je základem názvu on. Všechno, co z něj trčí, jsou větve. Kmen dostane předponu cyklo-: cyklohexan, cyklopenten…'},
  2:{t:'Očíslování',s:'Ťukni na uhlík s číslem 1, pak na souseda s číslem 2.',r:'Číslo 1 dostane uhlík dvojné vazby, a pokud žádná není, uhlík s větví. Pak se pokračuje směrem, kterým vyjdou nižší čísla. U cykloalkenu je dvojná vazba vždy mezi 1 a 2, takže se její číslo nepíše. Jediná větev na cyklu se nečísluje.'},
@@ -760,6 +766,9 @@ function updateBonds(){
       set(L.ls[1],ax+ux*cut+nx*d,ay+uy*cut+ny*d,bx-ux*cut+nx*d,by-uy*cut+ny*d);return}
     L.lens=L.ls.map(()=>L.len);
     L.ls.forEach((l,i)=>{const o=L.offs[i];l.setAttribute('x1',ax+nx*o);l.setAttribute('y1',ay+ny*o);l.setAttribute('x2',bx+nx*o);l.setAttribute('y2',by+ny*o)})});
+  /* kroužek: střed ve středu kruhu, poloměr 0,58 vnitřního poloměru šestiúhelníku */
+  CIRC.forEach(C=>{const c=ringCenter(C.R),Ro=C.R.reduce((t,id)=>t+Math.hypot(POS[id].x-c.x,POS[id].y-c.y),0)/C.R.length,r=Ro*Math.cos(Math.PI/C.R.length)*.58;
+    C.x=c.x;C.y=c.y;C.r=r;C.el.setAttribute('cx',c.x);C.el.setAttribute('cy',c.y);C.el.setAttribute('r',Math.max(1,r))});
   DECO.forEach(d=>{if(!d.l)return;const p=POS[d.c],dx=d.x-p.x,dy=d.y-p.y,len=Math.hypot(dx,dy)||1,ux=dx/len,uy=dy/len,e=FS*.42;
     d.seg={ax:p.x,ay:p.y,bx:d.x-ux*e,by:d.y-uy*e};d.l.setAttribute('x1',p.x);d.l.setAttribute('y1',p.y);d.l.setAttribute('x2',d.seg.bx);d.l.setAttribute('y2',d.seg.by)});
 }
@@ -772,15 +781,17 @@ function build(animate){
   M.atoms.forEach(a=>{const e=document.createElement('button');e.className='atom'+(a.t?' het':'')+(S.skelVis&&!a.t?' sk':'');if(S.skelVis&&!a.t)e.style.setProperty('--hit',hit+'px');e.dataset.id=a.id;e.setAttribute('aria-label',a.t||'uhlík');
     e.style.left=POS[a.id].x+'px';e.style.top=POS[a.id].y+'px';e.style.fontSize=FS+'px';
     e.innerHTML=`<span class="c">${a.t||'C'}</span><span class="slot"></span>`;atomL.appendChild(e);ATOM[a.id]=e});
-  const RR=S.ring||SOL.ph||null,rc=RR?ringCenter(RR):null;
+  const AR=aromRings(),RDR=[...AR,...(S.ring&&!SOL.arom?[S.ring]:[])],RA={};RDR.forEach(R=>R.forEach(id=>{if(!RA[id])RA[id]=R}));
   SIDE={};M.atoms.forEach(a=>{if(a.t)return;let r=0,l=0;for(const e of ADJ[a.id]){const q=POS[e.to],p=POS[a.id],dx=q.x-p.x,dy=q.y-p.y;if(Math.abs(dy)<=Math.abs(dx)*1.2){if(dx>0)r++;else l++}}SIDE[a.id]=r>l?'L':'R';
     /* v kruhu vodíky ven, pokud tam nevede vazba */
-    if(rc&&RR.includes(a.id)){const dx=POS[a.id].x-rc.x;if(Math.abs(dx)>SC*.2){const o=dx<0?'L':'R';if(!(o==='L'?l:r))SIDE[a.id]=o}}});
+    const rc=RA[a.id]?ringCenter(RA[a.id]):null;
+    if(rc){const dx=POS[a.id].x-rc.x;if(Math.abs(dx)>SC*.2){const o=dx<0?'L':'R';if(!(o==='L'?l:r))SIDE[a.id]=o}}});
   M.atoms.forEach(a=>paintSlot(a.id));
   const NS='http://www.w3.org/2000/svg';
-  const inR=new Set(RR||[]);
-  M.bonds.forEach(b=>{const rr=b.o===2&&inR.has(b.a)&&inR.has(b.b),rc2=!rr&&S.skelVis&&b.o===2&&!M.atoms[b.a].t&&!M.atoms[b.b].t,rd=rr?true:rc2?'chain':false,offs=b.o===1?[0]:rd?[0,1]:b.o===2?[-3,3]:[-4.6,0,4.6];
-    LINES.push({b,offs,rd,ring:rr?RR:null,len:1,lens:offs.map(()=>1),ls:offs.map(()=>{const l=document.createElementNS(NS,'line');l.setAttribute('class','bond');bondG.appendChild(l);return l})})});
+  const circ=circOn();
+  M.bonds.forEach(b=>{const RB=RDR.find(R=>inCycle(R,b.a,b.b)),ar=RB&&AR.includes(RB)&&circ,rr=!ar&&b.o===2&&!!RB,rc2=!RB&&S.skelVis&&b.o===2&&!M.atoms[b.a].t&&!M.atoms[b.b].t,rd=rr?true:rc2?'chain':false,offs=b.o===1||ar?[0]:rd?[0,1]:b.o===2?[-3,3]:[-4.6,0,4.6];
+    LINES.push({b,offs,rd,ring:rr?RB:null,len:1,lens:offs.map(()=>1),ls:offs.map(()=>{const l=document.createElementNS(NS,'line');l.setAttribute('class','bond');bondG.appendChild(l);return l})})});
+  CIRC=circ?AR.map(R=>{const el=document.createElementNS(NS,'circle');el.setAttribute('class','ringc');bondG.appendChild(el);return {R,el,x:0,y:0,r:0}}):[];
   DECO.forEach(d=>{const t=document.createElement('span');t.className='deco';t.textContent='H';t.style.left=d.x+'px';t.style.top=d.y+'px';t.style.fontSize=FS+'px';atomL.appendChild(t);d.el=t;
     const l=document.createElementNS(NS,'line');l.setAttribute('class','bond');bondG.appendChild(l);d.l=l});
   updateBonds();paintHL();paintNums(false);
@@ -789,7 +800,7 @@ function build(animate){
 }
 function drawIn(){
   if(RM.matches||!document.body.animate)return;
-  const start=SOL.best.P[0],dep={[start]:0},q=[start],edges=[];
+  const start=SOL.best.P.length?SOL.best.P[0]:0,dep={[start]:0},q=[start],edges=[];
   while(q.length){const x=q.shift();for(const e of ADJ[x])if(dep[e.to]==null){dep[e.to]=dep[x]+1;q.push(e.to);edges.push([x,e.to])}}
   const maxD=Math.max(1,...Object.values(dep)),step=Math.min(300,1300/maxD),dur=Math.max(180,step*1.05);
   edges.forEach(([x,y])=>{const li=LINES.find(L=>(L.b.a===x&&L.b.b===y)||(L.b.b===x&&L.b.a===y)),d=dep[x]*step+80;
@@ -798,6 +809,8 @@ function drawIn(){
   M.atoms.forEach(a=>{const e=ATOM[a.id],d=dep[a.id]?dep[a.id]*step+80+dur*.55:0;
     e.animate([{opacity:0},{opacity:1}],{duration:200,delay:d,easing:'ease-out',fill:'backwards'});
     e.querySelector('.slot').animate([{opacity:0},{opacity:1}],{duration:240,delay:d+200,fill:'backwards'})});
+  /* kroužek se dokreslí tahem pera jako poslední */
+  CIRC.forEach((C,i)=>{const n=2*Math.PI*C.r+2;C.el.style.strokeDasharray=n;const an=C.el.animate([{strokeDashoffset:n},{strokeDashoffset:0}],{duration:420,delay:maxD*step+80+dur*.6+i*160,easing:'cubic-bezier(.55,0,.3,1)',fill:'backwards'});an.onfinish=()=>C.el.style.strokeDasharray=''});
   const pop=$('#hpop'),ld=$('#leader'),t=maxD*step+260;
   [pop,ld].forEach(el=>anim(el,[{opacity:0},{opacity:0,offset:.6},{opacity:1}],{duration:t+200}));
 }
@@ -856,10 +869,14 @@ function paintHL(){
 function rectDist(a,b){const dx=Math.max(a.l-b.r,b.l-a.r,0),dy=Math.max(a.t-b.b,b.t-a.b,0);if(!dx&&!dy)return -Math.min(Math.min(a.r,b.r)-Math.max(a.l,b.l),Math.min(a.b,b.b)-Math.max(a.t,b.t));return Math.hypot(dx,dy)}
 function segRect(g,r){let m=1e9;for(let i=0;i<=10;i++){const t=i/10,x=g.ax+(g.bx-g.ax)*t,y=g.ay+(g.by-g.ay)*t,dx=Math.max(r.l-x,0,x-r.r),dy=Math.max(r.t-y,0,y-r.b);m=Math.min(m,dx||dy?Math.hypot(dx,dy):-Math.min(x-r.l,r.r-x,y-r.t,r.b-y))}return m}
 function geo(){const BX={};M.atoms.forEach(a=>BX[a.id]=boxOf(a.id));DECO.forEach((d,i)=>{const h=FS*.45;BX['d'+i]={l:d.x-h,r:d.x+h,t:d.y-h,b:d.y+h}});
-  return {BX,SEG:[...LINES.map(L=>L.seg),...DECO.map(d=>d.seg)].filter(Boolean),W:board.clientWidth,H:board.clientHeight}}
+  return {BX,SEG:[...LINES.map(L=>L.seg),...DECO.map(d=>d.seg)].filter(Boolean),CI:CIRC.map(C=>({x:C.x,y:C.y,r:C.r})),W:board.clientWidth,H:board.clientHeight}}
+/* vzdálenost obdélníku od kružnice (záporná, když ji protíná) */
+function circRect(C,b){const nx=Math.max(b.l,Math.min(C.x,b.r)),ny=Math.max(b.t,Math.min(C.y,b.b)),dmin=Math.hypot(nx-C.x,ny-C.y),dmax=Math.max(...[[b.l,b.t],[b.r,b.t],[b.l,b.b],[b.r,b.b]].map(([x,y])=>Math.hypot(x-C.x,y-C.y)));
+  return dmax<C.r?C.r-dmax:dmin>C.r?dmin-C.r:-Math.min(C.r-dmin,dmax-C.r)}
 function clearance(box,G,placed){
   let c=1e9;for(const k in G.BX)c=Math.min(c,rectDist(box,G.BX[k]));
   for(const g of G.SEG)c=Math.min(c,segRect(g,box));
+  for(const C of G.CI||[])c=Math.min(c,circRect(C,box)-1);
   for(const q of placed)c=Math.min(c,rectDist(box,q)-1);
   if(box.l<1||box.t<1||box.r>G.W-1||box.b>G.H-1)c=Math.min(c,-4);
   return c;
