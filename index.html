@@ -132,7 +132,13 @@ footer{position:sticky;bottom:0;margin:auto -16px 0;padding:10px 16px calc(10px 
 .fbM b{font-family:Literata,Georgia,serif;font-size:20px}
 .fb .acts .txt{color:#fff}
 .fb .btn{background:#fff;color:#1b1b1d}
-.set{display:flex;align-items:center;gap:12px;min-height:48px;border-top:1px solid color-mix(in srgb,var(--ink) 10%,transparent)}
+.set{display:flex;align-items:center;gap:12px;min-height:48px;border-top:1px solid color-mix(in srgb,var(--ink) 10%,transparent);overflow:hidden}
+.set.sub{padding-left:22px;min-height:44px}
+.set.off{display:none}
+.seg{display:flex;align-items:center;gap:2px}
+.seg button{border:0;background:none;min-height:40px;padding:8px 6px;font-size:15px;color:var(--mute);cursor:pointer}
+.seg button[aria-checked=true]{color:var(--ink);text-decoration:underline;text-decoration-thickness:1.5px;text-underline-offset:4px}
+.segsep{color:var(--mute)}
 .set:first-child{border-top:0}
 .set span{flex:1;font-size:15px;line-height:1.3}
 .set small{display:block;font-size:12px;color:var(--mute)}
@@ -355,6 +361,13 @@ function trivialName(sol){
 /* poloha dvou substituentů na benzenu: 1 ortho, 2 meta, 3 para (0 když nejde o dva substituenty) */
 function omp(sol){if(!sol||!sol.arom||sol.best.subs.length!==2)return 0;const d=Math.abs(sol.best.subs[0].loc-sol.best.subs[1].loc);return Math.min(d,6-d)}
 const OPTDEF={hyd:true,dbl:true,tri:true,multi:true,longAlk:true,iso:true,cyclo:false,onlyCyclo:false,arom:false,halo:false,ol:false,onal:false,acid:false,pred:true,fenyl:false,xhal:false,xder:true,ringStyle:'circle',poly:true};
+/* podvolba platí jen se zapnutým rodičem (uložená hodnota zůstává) */
+function deps(o){o=Object.assign({},OPTDEF,o||{});
+  if(!(o.dbl||o.tri))o.multi=false;
+  if(!o.arom){o.poly=false;o.fenyl=false}
+  if(!(o.cyclo||o.arom))o.onlyCyclo=false;
+  if(!o.halo)o.xhal=false;
+  return o}
 function allowed(sol,o){
   const b=sol.best,names=new Set(b.subs.map(s=>s.name));
   if(!o.longAlk&&[...names].some(n=>['ethyl','propyl','butyl'].includes(n)))return false;
@@ -386,8 +399,7 @@ function kindPool(level,o,ring){
 }
 /* volby platí vždy: halogeny se samy nezapnou; extrém zapne skupiny -OH, =O, -COOH jen s volbou xder */
 function generate(level,o){
-  o=Object.assign({},OPTDEF,o||{});
-  if(o.xhal)o.halo=true;
+  o=deps(o);
   if(level===4&&o.xder&&!(o.ol||o.onal||o.acid))o=Object.assign(o,{ol:true,onal:true,acid:true});
   let r=null;
   for(let t=0;t<(o.xhal?60:1);t++){r=gen1(level,o);if(r&&(!o.xhal||r.m.atoms.some(a=>HALS.includes(a.t))))return r}
@@ -606,38 +618,60 @@ function genBenz(level,o){
 
 /* ---------- nastavení ---------- */
 let OPT=Object.assign({},OPTDEF,store.get('nz-opt',{}));
+/* p = podmínka (rodič): podvolba je odsazená (sub) a skrytá, dokud rodič není zapnutý */
 const SETS=[
  {h:'Postup'},
- {k:'hyd',t:'Doplňovat vodíky',d:'první krok, jinak jsou vodíky hotové'},
+ {k:'hyd',t:'Doplňovat vodíky',d:'první krok, jinak jsou hotové'},
  {h:'Vazby'},
  {k:'dbl',t:'Dvojné vazby',d:'alkeny, -en'},
  {k:'tri',t:'Trojné vazby',d:'alkyny, -yn'},
- {k:'multi',t:'Víc násobných vazeb',d:'dieny, en-yny'},
+ {k:'multi',t:'Víc násobných vazeb',d:'dieny, en-yny',sub:1,p:o=>o.dbl||o.tri},
  {h:'Větve'},
- {k:'longAlk',t:'Delší větve',d:'ethyl, propyl, butyl; vypnuto = jen methyl'},
- {k:'iso',t:'Isopropyl',d:'větev připojená prostředním uhlíkem'},
- {h:'Navíc'},
- {k:'cyclo',t:'Cykly',d:'cykloalkany a cykloalkeny, mezi ostatními příklady'},
- {k:'onlyCyclo',t:'Jen cykly',d:'každý příklad bude cyklus nebo benzen'},
- {k:'arom',t:'Areny',d:'benzen s větvemi, třeba 1,2-dimethylbenzen'},
- {k:'fenyl',t:'Fenyl a benzyl jako substituent',d:'benzenové jádro jako předpona u řetězce s hlavní skupinou, třeba 2-fenylethan-1-ol'},
+ {k:'longAlk',t:'Delší větve',d:'ethyl, propyl, butyl'},
+ {k:'iso',t:'Isopropyl',d:'větev připojená prostředním C'},
+ {h:'Cykly a areny'},
+ {k:'cyclo',t:'Cykly',d:'cykloalkany, cykloalkeny'},
+ {k:'arom',t:'Areny',d:'benzen, toluen, xyleny, styren…'},
+ {k:'poly',t:'Polycyklické areny',d:'naftalen, antracen, fenantren',sub:1,p:o=>o.arom},
+ {k:'fenyl',t:'Fenyl a benzyl',d:'benzen jako předpona',sub:1,p:o=>o.arom},
+ {k:'onlyCyclo',t:'Jen cykly',d:'každý příklad bude cyklus',p:o=>o.cyclo||o.arom},
  {h:'Deriváty'},
- {k:'halo',t:'Halogenderiváty',d:'předpony fluor, chlor, brom, jod'},
- {k:'xhal',t:'Halogen v každém příkladu',d:'aspoň jeden fluor, chlor, brom nebo jod, na každé obtížnosti'},
- {k:'ol',t:'Alkoholy',d:'skupina -OH, koncovka -ol'},
- {k:'onal',t:'Aldehydy a ketony',d:'skupina =O, koncovky -al a -on'},
- {k:'acid',t:'Karboxylové kyseliny',d:'skupina -COOH, kyselina …ová'},
- {k:'pred',t:'Deriváty i jako předpona (hydroxy-, oxo-)',d:'hlavní skupina je přípona, skupiny s nižší prioritou jdou do předpon'},
+ {k:'halo',t:'Halogenderiváty',d:'fluor, chlor, brom, jod'},
+ {k:'xhal',t:'Halogen v každém příkladu',sub:1,p:o=>o.halo},
+ {k:'ol',t:'Alkoholy',d:'-OH, koncovka -ol'},
+ {k:'onal',t:'Aldehydy a ketony',d:'=O, koncovky -al a -on'},
+ {k:'acid',t:'Karboxylové kyseliny',d:'-COOH, kyselina …ová'},
+ {k:'pred',t:'Skupiny i jako předpona',d:'hydroxy-, oxo-',sub:1,p:o=>o.ol||o.onal||o.acid},
+ {h:'Zobrazení'},
+ {k:'ringStyle',t:'Zápis benzenu',seg:[['circle','kroužek'],['kekule','Kekulé']]},
  {h:'Extrém'},
- {k:'xder',t:'Vždy skupiny -OH, =O, -COOH',d:'když jsou alkoholy, aldehydy, ketony i kyseliny výš vypnuté, extrém je zapne; halogeny ne'}
+ {k:'xder',t:'Vždy skupiny -OH, =O, -COOH',d:'zapne je, i když jsou výš vypnuté'}
 ];
 let setSnap='';
-const EFF=()=>Object.assign({},OPT,S.level===4&&OPT.xder&&!(OPT.ol||OPT.onal||OPT.acid)?{ol:true,onal:true,acid:true}:{},OPT.xhal?{halo:true}:{});
+const EFF=()=>{const o=deps(OPT);return Object.assign(o,S.level===4&&o.xder&&!(o.ol||o.onal||o.acid)?{ol:true,onal:true,acid:true}:{})};
 function renderSets(){
-  $('#setList').innerHTML=SETS.map(x=>x.h?`<p class="sethead">${x.h}</p>`:`<div class="set"><span>${x.t}<small>${x.d}</small></span><button class="sw" role="switch" data-k="${x.k}" aria-checked="${!!OPT[x.k]}"${(x.k==='multi'&&!OPT.dbl&&!OPT.tri)||(x.k==='onlyCyclo'&&!OPT.cyclo&&!OPT.arom)||(x.k==='pred'&&!OPT.ol&&!OPT.onal&&!OPT.acid)?' disabled':''} aria-label="${x.t}"></button></div>`).join('');
+  $('#setList').innerHTML=SETS.map(x=>{
+    if(x.h)return `<p class="sethead">${x.h}</p>`;
+    const cls='set'+(x.sub?' sub':'')+(!x.p||x.p(OPT)?'':' off');
+    if(x.seg)return `<div class="${cls}" data-row="${x.k}"><span>${x.t}</span><div class="seg" role="radiogroup" aria-label="${x.t}">${x.seg.map(([v,l])=>`<button role="radio" data-k="${x.k}" data-v="${v}" aria-checked="${OPT[x.k]===v}">${l}</button>`).join('<span class="segsep" aria-hidden="true">|</span>')}</div></div>`;
+    return `<div class="${cls}" data-row="${x.k}"><span>${x.t}${x.d?`<small>${x.d}</small>`:''}</span><button class="sw" role="switch" data-k="${x.k}" aria-checked="${!!OPT[x.k]}" aria-label="${x.t}"></button></div>`}).join('');
+}
+/* po přepnutí: stav přepínačů a plynulé objevení/schování podvoleb (výška a průhlednost, do 200 ms) */
+function syncSets(){
+  SETS.forEach(x=>{if(x.h)return;const row=$(`#setList [data-row="${x.k}"]`);if(!row)return;
+    if(x.seg)row.querySelectorAll('[data-v]').forEach(b=>b.setAttribute('aria-checked',OPT[x.k]===b.dataset.v));
+    else row.querySelector('.sw').setAttribute('aria-checked',!!OPT[x.k]);
+    const vis=!x.p||x.p(OPT);if(vis===!row.classList.contains('off'))return;
+    row.getAnimations().forEach(a=>a.cancel());
+    if(RM.matches||!row.animate){row.classList.toggle('off',!vis);return}
+    if(vis){row.classList.remove('off');const h=row.offsetHeight;row.animate([{height:'0px',minHeight:'0px',opacity:0},{height:h+'px',minHeight:'0px',opacity:1}],{duration:180,easing:'ease-out'})}
+    else{const h=row.offsetHeight,an=row.animate([{height:h+'px',minHeight:'0px',opacity:1},{height:'0px',minHeight:'0px',opacity:0}],{duration:160,easing:'ease-in'});an.onfinish=()=>row.classList.add('off')}});
 }
 function openSets(){setSnap=JSON.stringify(OPT);renderSets();const sh=$('#setSheet');sh.classList.add('show');anim(sh.querySelector('.in'),[{transform:'translateY(100%)'},{transform:'none'}],{duration:240,easing:'cubic-bezier(.3,.8,.3,1)'})}
-function closeSets(){$('#setSheet').classList.remove('show');store.set('nz-opt',OPT);if(JSON.stringify(OPT)!==setSnap)newProblem()}
+function closeSets(){$('#setSheet').classList.remove('show');store.set('nz-opt',OPT);
+  if(JSON.stringify(OPT)===setSnap)return;
+  /* jen jiný zápis benzenu: překreslit, příklad nechat */
+  const a=JSON.parse(setSnap);a.ringStyle=OPT.ringStyle;if(JSON.stringify(a)===JSON.stringify(OPT)){build(false);paintFoot()}else newProblem()}
 
 /* ---------- stav ---------- */
 const S={level:+store.get('nz-level',1)||1,streak:+store.get('nz-streak',0)||0,
@@ -1411,8 +1445,9 @@ $('#help').addEventListener('click',help);
 $('#skelBtn').addEventListener('click',()=>{SKEL=!S.skelVis;store.set('nz-skel',SKEL);setSkel(SKEL)});
 $('#setBtn').addEventListener('click',openSets);
 $('#setOk').addEventListener('click',closeSets);
-$('#setReset').addEventListener('click',()=>{OPT=Object.assign({},OPTDEF);renderSets()});
-$('#setList').addEventListener('click',e=>{const b=e.target.closest('.sw');if(!b||b.disabled)return;const k=b.dataset.k;OPT[k]=!OPT[k];if(!OPT.cyclo&&!OPT.arom)OPT.onlyCyclo=false;if(k==='xhal'&&OPT.xhal)OPT.halo=true;if(k==='halo'&&!OPT.halo)OPT.xhal=false;renderSets()});
+$('#setReset').addEventListener('click',()=>{OPT=Object.assign({},OPTDEF);syncSets()});
+$('#setList').addEventListener('click',e=>{const g=e.target.closest('.seg button');if(g){OPT[g.dataset.k]=g.dataset.v;syncSets();return}
+  const b=e.target.closest('.sw');if(!b)return;OPT[b.dataset.k]=!OPT[b.dataset.k];syncSets()});
 $('#fbHelp').addEventListener('click',help);
 $('#fbBtn').addEventListener('click',()=>{if(S.ok){hideFb();return next()}const a=fbAfter;fbAfter=null;hideFb();a&&a()});
 $('#ruleBtn').addEventListener('click',()=>{const o=$('#ruleText').classList.toggle('open');$('#ruleBtn').setAttribute('aria-expanded',o);build(false);paintFoot()});
