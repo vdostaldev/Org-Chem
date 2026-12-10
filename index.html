@@ -300,9 +300,25 @@ function buildName(c){
   }
   return str();
 }
+/* kondenzované areny: šestičlenné cykly grafu a rozlišení naftalen / antracen (kruhy v řadě) / fenantren (lomeně) */
+function sixRings(adj){const n=adj.length,out=[],seen=new Set(),path=[];
+  const dfs=(s,u)=>{if(path.length===6){if(adj[u].some(e=>e.to===s)&&path[1]<path[5]){const k=[...path].sort((a,b)=>a-b).join();if(!seen.has(k)){seen.add(k);out.push([...path])}}return}
+    for(const e of adj[u]){const v=e.to;if(v<=s||path.includes(v))continue;path.push(v);dfs(s,v);path.pop()}};
+  for(let s=0;s<n;s++){path.length=0;path.push(s);dfs(s,s)}
+  return out}
+function polyKind(m,adj){
+  const n=m.atoms.length;if(m.atoms.some(a=>a.t)||(n!==10&&n!==14))return null;
+  if(adj.some(x=>x.length<2||x.length>3||x.filter(e=>e.o===2).length!==1))return null;
+  const R=sixRings(adj),f=adj.filter(x=>x.length===3).length,ff=m.bonds.filter(b=>adj[b.a].length===3&&adj[b.b].length===3).length;
+  if(n===10&&R.length===2&&f===2)return {name:'naftalen',R};
+  if(n===14&&R.length===3&&f===4&&(ff===2||ff===3))return {name:ff===2?'antracen':'fenantren',R};
+  return null}
 function bestDir(adj,P){const a=evalPath(adj,P),b=evalPath(adj,[...P].reverse());return stageCmp(a,b)[1]<=0?a:b}
 function solve(m){
-  const adj=adjOf(m),ring=findRing(adj);
+  const adj=adjOf(m);
+  const pk=polyKind(m,adj);
+  if(pk)return {best:{P:[],len:m.atoms.length,subs:[],sl:[],alpha:[],pl:[],mb:[],dl:[],tl:[],cls:null,valid:true,rk:0},adj,name:pk.name,tokens:[{t:pk.name,k:'stem'}],poly:pk.name,polyR:pk.R};
+  const ring=findRing(adj);
   /* benzen s hlavní skupinou na řetězci: základem je řetězec, jádro je substituent (fenyl, benzyl) */
   let ph=null;
   if(ring&&isArom(adj,ring)){const R=new Set(ring);if(m.atoms.some(a=>(a.t==='O'||a.t==='OH')&&adj[a.id].some(e=>!R.has(e.to)))){adj.R=R;ph=ring}}
@@ -356,6 +372,7 @@ function allowed(sol,o){
   if((names.has('fenyl')||names.has('benzyl'))&&!o.fenyl)return false;
   if(b.arom&&!o.arom)return false;
   if(names.has('ethenyl')&&!o.dbl)return false;
+  if(sol.poly&&!(o.arom&&o.poly))return false;
   return true;
 }
 const HALS=['F','Cl','Br','I'];
@@ -386,7 +403,7 @@ function gen1(level,o){
   if(!cats.length)cats.push(o.onlyCyclo?'ring':'chain');
   const cat=pick(cats);
   if(cat==='ring'){const r=genRing(level,o);if(r)return r}
-  if(cat==='benz'){const r=genBenz(level,o);if(r)return r}
+  if(cat==='benz'){if(o.poly&&Math.random()<.2){const r=genPoly(o);if(r)return r}const r=genBenz(level,o);if(r)return r}
   return genChain(level,o);
 }
 function genChain(level,o){
@@ -555,6 +572,20 @@ function genRing(level,o){
     return {m,sol};
   }
 }
+/* polycyklické areny: pravidelné šestiúhelníky se společnými hranami (hrana 1), vazby podle Kekulé */
+function genPoly(o){
+  const kind=pick(['naftalen','naftalen','antracen','fenantren']),r3=Math.sqrt(3);
+  const C=kind==='naftalen'?[[0,0],[r3,0]]:kind==='antracen'?[[0,0],[r3,0],[2*r3,0]]:[[0,0],[r3,0],[r3*1.5,-1.5]];
+  const atoms=[],key=(x,y)=>atoms.findIndex(a=>Math.hypot(a.x-x,a.y-y)<1e-3),E=new Map();
+  C.forEach(([cx,cy])=>{const ids=[];for(let j=0;j<6;j++){const t=-Math.PI/2+j*Math.PI/3,x=cx+Math.cos(t),y=cy+Math.sin(t);let i=key(x,y);if(i<0){i=atoms.length;atoms.push({id:i,x,y})}ids.push(i)}
+    ids.forEach((a,j)=>{const b=ids[(j+1)%6];E.set(Math.min(a,b)+'-'+Math.max(a,b),[a,b])})});
+  const ed=[...E.values()],nb=atoms.map(()=>[]);ed.forEach(([a,b],i)=>{nb[a].push([b,i]);nb[b].push([a,i])});
+  const mt=Array(atoms.length).fill(-1),dbl=new Set();
+  const go=()=>{const u=mt.indexOf(-1);if(u<0)return true;for(const [v,i] of nb[u])if(mt[v]<0){mt[u]=v;mt[v]=u;dbl.add(i);if(go())return true;mt[u]=mt[v]=-1;dbl.delete(i)}return false};
+  if(!go())return null;
+  const m={atoms,bonds:ed.map(([a,b],i)=>({a,b,o:dbl.has(i)?2:1}))},sol=solve(m);
+  return sol&&sol.poly===kind&&allowed(sol,o)?{m,sol}:null;
+}
 function genBenz(level,o){
   /* triviální areny (toluen, xyleny, styren, kumen) asi ve 40 % benzenových příkladů */
   if(Math.random()<.4){const opts=['tol','x1','x2','x3',...(o.dbl?['sty','sty']:[]),...(o.iso?['kum']:[])];
@@ -626,7 +657,8 @@ const RSTEPS={
 const ASTEPS={1:{t:'Základ',s:'Ťukni na benzenové jádro.',r:'Benzen je šestičlenný kruh se třemi dvojnými vazbami, které se střídají. Když je v molekule, je základem názvu on a všechno ostatní jsou předpony.'},
  2:{t:'Očíslování',s:'Ťukni na uhlík s číslem 1, pak na souseda s číslem 2.',r:'V benzenu se dvojné vazby nečíslují. Číslo 1 dostane uhlík s předponou a pokračuje se směrem, kterým vyjdou nejnižší čísla; při shodě rozhoduje abeceda. Jediná předpona se nečísluje: methylbenzen, chlorbenzen.'},
  3:{t:'Název',s:'Ťukni na políčko a vyber, co do něj patří.',r:'Předpony abecedně s čísly a pak benzen. Například 1,2-dimethylbenzen nebo 1-brom-4-methylbenzen.'}};
-const stepTxt=st=>S.arom&&ASTEPS[st]?ASTEPS[st]:S.ring&&RSTEPS[st]?RSTEPS[st]:STEPS[st];
+const PSTEPS={3:{t:'Název',s:'Ťukni na políčko a vyber název arenu.',r:'Kondenzované areny mají kruhy se společnými hranami. Naftalen má dva kruhy, antracen tři v řadě, fenantren tři lomeně. Uhlíky na spojení kruhů vodík nemají.'}};
+const stepTxt=st=>S.poly&&PSTEPS[st]?PSTEPS[st]:S.arom&&ASTEPS[st]?ASTEPS[st]:S.ring&&RSTEPS[st]?RSTEPS[st]:STEPS[st];
 const STEPS=[
  {t:'Doplň vodíky',s:'Ťukni na uhlík a v bublině vyber, jak má vypadat.',r:'Uhlík má vždy čtyři vazby. Vodíků je tolik, kolik vazeb mu zbývá: 4 − vazby k ostatním uhlíkům. Dvojná vazba se počítá za dvě, trojná za tři.'},
  {t:'Hlavní řetězec',s:'Táhni prstem od konce ke konci.',r:'Rozhoduje v tomto pořadí: uhlík hlavní skupiny (priorita COOH > CHO > C=O > OH; když jich je víc, tak všechny), co nejvíc násobných vazeb, co největší délka, co nejvíc substituentů. Řetězec může zahýbat a začíná i končí na koncovém uhlíku. Benzenové jádro do řetězce nepatří.'},
@@ -648,6 +680,7 @@ function layout(){
     fH=nameEl.offsetHeight;S.nm=cur;renderName();nameEl.classList.toggle('show',sh)}
   if(S.step===3)reserve=Math.max(reserve,fH);
   if(S.skelVis)return layoutSkel(top,footH,extra,reserve);
+  if(S.poly)return layoutPoly(top,footH,extra,reserve);
   if(S.ring)return layoutRing(top,footH,extra,reserve,fH);
   const xs=M.atoms.map(a=>a.x),ys=M.atoms.map(a=>a.y);
   const minX=Math.min(...xs),maxX=Math.max(...xs),minY=Math.min(...ys),maxY=Math.max(...ys);
@@ -711,6 +744,19 @@ function layoutRing(top,footH,extra,reserve,fH){
   MOLB=(L.rows-1)*SC+oy+FS*.6;
   board.style.width=(L.cols-1)*SC+ox*2+SC*.2+'px';board.style.height=MOLB+FS*.9+extra+'px';
 }
+/* polycyklický aren: pevné pravidelné šestiúhelníky, hrana se natáhne, aby se na ni vešly popisky CH */
+function layoutPoly(top,footH,extra,reserve){
+  const A=M.atoms,cx=A.reduce((t,a)=>t+a.x,0)/A.length,cy=A.reduce((t,a)=>t+a.y,0)/A.length;
+  const availW=stage.clientWidth-12,availH=innerHeight-top-footH-reserve-extra-(S.step===3?8:0)-14;
+  let pts,minX,minY,wX,wY;
+  for(SC=104;;SC--){FS=Math.max(SC<28?13:15,Math.min(34,SC*.37));const f=Math.max(1,2.9*FS/SC);
+    pts=A.map(a=>({x:(a.x-cx)*f,y:(a.y-cy)*f}));minX=Math.min(...pts.map(q=>q.x));minY=Math.min(...pts.map(q=>q.y));wX=Math.max(...pts.map(q=>q.x))-minX;wY=Math.max(...pts.map(q=>q.y))-minY;
+    if(SC<=18||((wX+1.8)*SC<=availW&&wY*SC+FS*2.8<=availH))break}
+  if(S.step===3)stage.style.minHeight='0';
+  const ox=SC*.9,oy=FS*1.3;
+  POS={};A.forEach((a,i)=>POS[a.id]={x:(pts[i].x-minX)*SC+ox,y:(pts[i].y-minY)*SC+oy});
+  MOLB=wY*SC+oy+FS*.6;board.style.width=wX*SC+ox*2+'px';board.style.height=MOLB+FS*.9+extra+'px';
+}
 /* čárový vzorec: řetězec cik-cak po 120°, u trojné vazby přímka, větve ven na volnou stranu, cykly pravidelné */
 function skelGeo(flips,up){
   const A=M.atoms,pos={},deco=[],PH=SOL.ph||null,phS=new Set(PH||[]);
@@ -757,6 +803,7 @@ function skelGeo(flips,up){
   return {pos,deco};
 }
 function skelBest(){
+  if(SOL.poly){const pos={};M.atoms.forEach(a=>pos[a.id]={x:a.x,y:a.y});return {pos,deco:[]}}
   /* zkusí natočení větví a vybere rozložení, kde se atomy nejméně tlačí */
   let best=null,bs=-1e9;const nb=M.atoms.length;
   const combos=[];for(let m=0;m<32;m++)combos.push([0,1,2,3,4].map(i=>m>>i&1?-1:1));
@@ -992,12 +1039,12 @@ function placePop(){
 /* ---------- hlavička a panel ---------- */
 function paintHead(){
   const st=Math.min(S.step,3);
-  const T=stepTxt(st),off=OPT.hyd?0:1,tot=4-off;
+  const T=stepTxt(st),seq=S.poly?(OPT.hyd?[0,3]:[3]):(OPT.hyd?[0,1,2,3]:[1,2,3]),idx=Math.max(0,seq.indexOf(st)),tot=seq.length;
   $('#title').textContent=S.final?'Hotovo':T.t;
   $('#sub').textContent=S.final?(S.streak>1?`Série ${S.streak} v řadě.`:'Celý postup máš za sebou.'):T.s;
   $('#ruleText').textContent=T.r;
-  $('#stepNo').textContent=S.final?'':`${st+1-off}/${tot}`;
-  $('#bar').style.width=((S.step-off+(S.ok?1:0))/tot*100)+'%';
+  $('#stepNo').textContent=S.final?'':`${idx+1}/${tot}`;
+  $('#bar').style.width=((idx+(S.ok?1:0))/tot*100)+'%';
   $('#lvl').value=S.level;
   $('#nameArea').classList.toggle('show',S.step===3);
   const sb=$('#skelBtn');sb.classList.toggle('hide',S.step<2);sb.textContent=S.skelVis?'plný vzorec':'čárový vzorec';sb.setAttribute('aria-pressed',!!S.skelVis);
@@ -1063,17 +1110,21 @@ function newProblem(){
   closePick();
   const g=generate(S.level,OPT)||generate(1,OPT)||generate(1,{...OPT,xhal:false})||generate(1);M=g.m;SOL=g.sol;ADJ=SOL.adj;SOL.triv=trivialName(SOL);
   ORDER=M.atoms.filter(a=>!a.t).sort((a,b)=>a.y-b.y||a.x-b.x).map(a=>a.id);
-  Object.assign(S,{step:0,ok:false,final:false,h:{},sel:ORDER[0],bad:new Set(),path:[],dir:null,lock:false,nm:null,badF:new Set(),helped:false,ring:SOL.ring||null,arom:!!SOL.arom,r1:null,rot:null,skelVis:false});SKANIM=false;DECO=[];
-  if(!OPT.hyd){M.atoms.forEach(a=>{if(!a.t)S.h[a.id]=4-val(ADJ,a.id)});S.sel=null;S.step=1}
+  Object.assign(S,{step:0,ok:false,final:false,h:{},sel:ORDER[0],bad:new Set(),path:[],dir:null,lock:false,nm:null,badF:new Set(),helped:false,ring:SOL.ring||null,arom:!!SOL.arom,poly:!!SOL.poly,r1:null,rot:null,skelVis:false});SKANIM=false;DECO=[];
+  if(!OPT.hyd){M.atoms.forEach(a=>{if(!a.t)S.h[a.id]=4-val(ADJ,a.id)});S.sel=null;S.step=S.poly?3:1;if(S.poly){S.nm=emptyNm();renderName()}}
   hush();paintHead();build(true);paintFoot();
+  if(S.step>=2&&SKEL&&!S.skelVis)setSkel(true);
 }
 function solved(t,m){S.ok=true;say('ok',t,m);paintHead();placePop()}
+const emptyNm=()=>({subs:[{locs:[],mult:'',alk:''}],stem:'',bonds:[{locs:[],mult:'',end:''}],grp:{locs:[],mult:'',suf:''}});
 function next(){
   if(S.final)return newProblem();
   S.step++;S.ok=false;hush();closePick();
-  if(S.step===3){S.nm={subs:[{locs:[],mult:'',alk:''}],stem:'',bonds:[{locs:[],mult:'',end:''}],grp:{locs:[],mult:'',suf:''}};renderName()}
+  /* u polycyklu se hlavní řetězec a číslování přeskočí */
+  if(S.poly&&S.step<3)S.step=3;
+  if(S.step===3){S.nm=emptyNm();renderName()}
   paintHead();build(false);paintFoot();
-  if(S.step===2&&SKEL&&!S.skelVis)setSkel(true);
+  if(S.step>=2&&SKEL&&!S.skelVis)setSkel(true);
 }
 
 /* krok 0 */
@@ -1180,6 +1231,7 @@ function numMsg(c){const p=[];if(c.pl&&c.pl.length)p.push('hlavní skupina '+c.p
 const nameEl=$('#nameArea');
 function nmString(){
   const n=S.nm;if(!n)return'';
+  if(S.poly)return n.stem;
   let out=n.grp&&n.grp.suf==='ová'?'kyselina ':'';
   n.subs.filter(g=>g.alk).forEach((g,i)=>{const l=g.locs.join(',');out+=(i?'-':'')+(l?l+'-':'')+g.mult+g.alk});
   out+=n.stem;
@@ -1191,6 +1243,7 @@ function fieldBtn(key,val,ph,dis){const bad=S.badF.has(key)?' bad':'',open=PK&&P
   return `<button class="f${val?'':' empty'}${bad}${open}" data-f="${key}"${dis?' disabled':''}>${val?esc(val):ph}</button>`}
 function renderName(){
   const n=S.nm;if(!n){nameEl.innerHTML='';return}
+  if(S.poly){const str=nmString();nameEl.innerHTML=`<div class="nrow"><small>název arenu</small><span class="grp">${fieldBtn('pstem',n.stem,'vyber')}</span></div><div class="preview${str?'':' empty'}" aria-live="polite">${str?esc(str):'tady bude název'}</div>`;paintFoot();return}
   const hasG=!S.ring&&(EFF().ol||EFF().onal||EFF().acid),bz=NOEND.has(n.stem);
   let h=`<div class="nrow"><small>${EFF().halo?'větve a předpony':'větve'}</small>`;
   n.subs.forEach((g,i)=>{h+=`<span class="grp">${fieldBtn('s'+i+'.locs',g.locs.join(','),'čísla')}<span class="dash">-</span>${fieldBtn('s'+i+'.mult',g.mult,'di/tri?')}${fieldBtn('s'+i+'.alk',g.alk,'větev')}</span>`});
@@ -1208,11 +1261,12 @@ const PICK={
   locs:{t:'Čísla',multi:true,cols:6,opts:[1,2,3,4,5,6,7,8,9,10,11,12].map(String)},
   mult:{t:'Násobná předpona',cols:4,opts:['','di','tri','tetra'],lab:{'':'žádná'}},
   alk:{t:'Větev nebo předpona',cols:2,optsF:()=>{const E=EFF();return ['methyl','ethyl','propyl','isopropyl','butyl',...(E.halo?['fluor','chlor','brom','jod']:[]),...(E.pred&&(E.ol||E.onal||E.acid)?['hydroxy','oxo']:[]),...(E.fenyl?['fenyl','benzyl']:[])]}},
+  poly:{t:'Název arenu',cols:2,opts:['benzen','naftalen','antracen','fenantren']},
   stem:{t:'Kmen',cols:4,optsF:()=>[...STEMS.slice(1).flatMap(s=>[s,s+'a']),...(EFF().arom?['benzen']:[])],triF:()=>{const E=EFF();return [...(E.arom?['toluen','o-xylen','m-xylen','p-xylen','styren','kumen']:[]),...(E.arom&&E.poly?['naftalen','antracen','fenantren']:[]),...(E.dbl?['ethylen']:[]),...(E.tri?['acetylen']:[])]}},
   end:{t:'Koncovka',cols:3,opts:['an','en','yn']},
   suf:{t:'Přípona podle skupiny',cols:2,optsF:()=>[...(EFF().ol?['ol']:[]),...(EFF().onal?['on','al']:[]),...(EFF().acid?['ová']:[])],lab:{ol:'-ol (alkohol)',on:'-on (keton)',al:'-al (aldehyd)','ová':'kyselina …ová'}}
 };
-function getF(key){const n=S.nm;if(key==='stem')return{obj:n,prop:'stem',kind:'stem'};if(key.startsWith('g.'))return{obj:n.grp,prop:key.slice(2),kind:key.slice(2)};const [g,prop]=key.split('.'),arr=g[0]==='s'?n.subs:n.bonds;return{obj:arr[+g.slice(1)],prop,kind:prop,arr,idx:+g.slice(1),grp:g[0]}}
+function getF(key){const n=S.nm;if(key==='pstem')return{obj:n,prop:'stem',kind:'poly'};if(key==='stem')return{obj:n,prop:'stem',kind:'stem'};if(key.startsWith('g.'))return{obj:n.grp,prop:key.slice(2),kind:key.slice(2)};const [g,prop]=key.split('.'),arr=g[0]==='s'?n.subs:n.bonds;return{obj:arr[+g.slice(1)],prop,kind:prop,arr,idx:+g.slice(1),grp:g[0]}}
 function openPick(key){
   const f=getF(key),P=PICK[f.kind];PK={key,...f};
   const cur=f.obj[f.prop];
@@ -1270,6 +1324,8 @@ function checkName(){
   closePick();
   const str=nmString();
   if(str===SOL.name||(SOL.triv&&str===SOL.triv))return finish(str);
+  if(S.poly){S.badF=new Set(['pstem']);renderName();nameEl.querySelectorAll('.f.bad').forEach(e=>e.classList.add('shake'));
+    const k=SOL.polyR.length;say('bad','Ještě ne.',S.nm.stem==='benzen'?`Benzen má jeden kruh, tady jsou ${k===2?'dva':'tři'}.`:(S.nm.stem==='naftalen')!==(k===2)?'Spočítej kruhy: naftalen má dva, antracen a fenantren tři.':'Antracen má tři kruhy v řadě, fenantren tři lomeně.');return}
   const T=target(),n=S.nm,bad=new Set();let m='';
   const us=n.subs.map((g,i)=>({...g,i})).filter(g=>g.alk);
   n.subs.forEach((g,i)=>{if(!g.alk&&!(TRIV.includes(n.stem)&&!g.locs.length&&!g.mult))bad.add('s'+i+'.alk')});
