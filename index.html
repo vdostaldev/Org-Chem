@@ -134,7 +134,15 @@ footer{position:sticky;bottom:0;margin:auto -16px 0;padding:10px 16px calc(10px 
 .fb .btn{background:#fff;color:#1b1b1d}
 .set{display:flex;align-items:center;gap:12px;min-height:48px;border-top:1px solid color-mix(in srgb,var(--ink) 10%,transparent);overflow:hidden}
 .set.sub{padding-left:22px;min-height:44px}
-.set.off{display:none}
+.set.off,.sethead.off{display:none}
+.set .lock{display:none;font-style:italic}
+.set.locked .lock{display:block}
+.modelab{font-size:14px;min-height:40px;display:inline-flex;align-items:center;white-space:nowrap}
+.qbig{align-self:flex-start;margin:28px auto 0;padding:0 16px;font-family:Literata,Georgia,serif;font-weight:600;font-size:clamp(34px,11vw,48px);line-height:1.1;letter-spacing:-.01em;text-align:center}
+.board.view .atom{pointer-events:none;cursor:default}
+table.tt{border-collapse:collapse;font-style:normal;font-size:13px;margin:4px 0 6px;width:100%;max-width:360px}
+table.tt th{font-family:'Instrument Sans',sans-serif;font-weight:400;font-size:11px;color:var(--mute);text-align:left;padding:0 8px 2px 0}
+table.tt td{padding:2px 8px 2px 0;border-top:1px solid color-mix(in srgb,var(--ink) 10%,transparent)}
 .seg{display:flex;align-items:center;gap:2px}
 .seg button{border:0;background:none;min-height:40px;padding:8px 6px;font-size:15px;color:var(--mute);cursor:pointer}
 .seg button[aria-checked=true]{color:var(--ink);text-decoration:underline;text-decoration-thickness:1.5px;text-underline-offset:4px}
@@ -163,6 +171,7 @@ footer{position:sticky;bottom:0;margin:auto -16px 0;padding:10px 16px calc(10px 
   <div class="top">
     <span class="brand">Názvosloví<span class="ver" title="verze aplikace">v3.5</span></span>
     <label class="lvl"><select id="lvl" aria-label="Obtížnost"><option value="1">lehké</option><option value="2">střední</option><option value="3">těžké</option><option value="4">extrém</option></select></label>
+    <span class="modelab hide" id="modeLab">triviální názvy</span>
     <button class="txt" id="setBtn">nastavení</button>
     <button class="txt" id="newBtn">nový</button>
   </div>
@@ -175,6 +184,7 @@ footer{position:sticky;bottom:0;margin:auto -16px 0;padding:10px 16px calc(10px 
       <svg aria-hidden="true"><g id="hlG"></g><g id="bondG"></g></svg>
       <div id="atomL"></div><div id="numL"></div>
     </div>
+    <p class="qbig hide" id="qBig"></p>
     <div class="leader" id="leader"></div>
     <div class="hpop" id="hpop" aria-label="Kolik vodíků"><button data-v="3">CH<sub>3</sub></button><button data-v="2">CH<sub>2</sub></button><button data-v="1">CH</button><button data-v="0">C</button></div>
   </div>
@@ -360,7 +370,7 @@ function trivialName(sol){
 }
 /* poloha dvou substituentů na benzenu: 1 ortho, 2 meta, 3 para (0 když nejde o dva substituenty) */
 function omp(sol){if(!sol||!sol.arom||sol.best.subs.length!==2)return 0;const d=Math.abs(sol.best.subs[0].loc-sol.best.subs[1].loc);return Math.min(d,6-d)}
-const OPTDEF={hyd:true,dbl:true,tri:true,multi:true,longAlk:true,iso:true,cyclo:false,onlyCyclo:false,arom:false,halo:false,ol:false,onal:false,acid:false,pred:true,fenyl:false,xhal:false,xder:true,ringStyle:'circle',poly:true};
+const OPTDEF={hyd:true,dbl:true,tri:true,multi:true,longAlk:true,iso:true,cyclo:false,onlyCyclo:false,arom:false,halo:false,ol:false,onal:false,acid:false,pred:true,fenyl:false,xhal:false,xder:true,ringStyle:'circle',poly:true,mode:'sys',tbenz:true,teth:true,tomp:true,tqa:true,tqb:true};
 /* podvolba platí jen se zapnutým rodičem (uložená hodnota zůstává) */
 function deps(o){o=Object.assign({},OPTDEF,o||{});
   if(!(o.dbl||o.tri))o.multi=false;
@@ -585,8 +595,8 @@ function genRing(level,o){
   }
 }
 /* polycyklické areny: pravidelné šestiúhelníky se společnými hranami (hrana 1), vazby podle Kekulé */
-function genPoly(o){
-  const kind=pick(['naftalen','naftalen','antracen','fenantren']),r3=Math.sqrt(3);
+function genPoly(o,want){
+  const kind=want||pick(['naftalen','naftalen','antracen','fenantren']),r3=Math.sqrt(3);
   const C=kind==='naftalen'?[[0,0],[r3,0]]:kind==='antracen'?[[0,0],[r3,0],[2*r3,0]]:[[0,0],[r3,0],[r3*1.5,-1.5]];
   const atoms=[],key=(x,y)=>atoms.findIndex(a=>Math.hypot(a.x-x,a.y-y)<1e-3),E=new Map();
   C.forEach(([cx,cy])=>{const ids=[];for(let j=0;j<6;j++){const t=-Math.PI/2+j*Math.PI/3,x=cx+Math.cos(t),y=cy+Math.sin(t);let i=key(x,y);if(i<0){i=atoms.length;atoms.push({id:i,x,y})}ids.push(i)}
@@ -596,7 +606,7 @@ function genPoly(o){
   const go=()=>{const u=mt.indexOf(-1);if(u<0)return true;for(const [v,i] of nb[u])if(mt[v]<0){mt[u]=v;mt[v]=u;dbl.add(i);if(go())return true;mt[u]=mt[v]=-1;dbl.delete(i)}return false};
   if(!go())return null;
   const m={atoms,bonds:ed.map(([a,b],i)=>({a,b,o:dbl.has(i)?2:1}))},sol=solve(m);
-  return sol&&sol.poly===kind&&allowed(sol,o)?{m,sol}:null;
+  return sol&&sol.poly===kind&&(want||allowed(sol,o))?{m,sol}:null;
 }
 function genBenz(level,o){
   /* triviální areny (toluen, xyleny, styren, kumen) asi ve 40 % benzenových příkladů */
@@ -616,55 +626,118 @@ function genBenz(level,o){
 }
 
 
+/* ---------- režim triviálních názvů ---------- */
+const TSYS={benzen:'benzen',toluen:'methylbenzen','o-xylen':'1,2-dimethylbenzen','m-xylen':'1,3-dimethylbenzen','p-xylen':'1,4-dimethylbenzen',styren:'ethenylbenzen',kumen:'isopropylbenzen',naftalen:'naftalen',antracen:'antracen',fenantren:'fenantren',ethylen:'ethen',acetylen:'ethyn'};
+const TGRP={tbenz:['benzen','toluen','o-xylen','m-xylen','p-xylen','styren','kumen'],poly:['naftalen','antracen','fenantren'],teth:['ethylen','acetylen']};
+const OMPX='o = 1,2 (sousedé), m = 1,3 (ob jeden), p = 1,4 (naproti).';
+const TEXPL={benzen:'Benzen nemá žádný substituent.',toluen:'Toluen = methylbenzen, jeden methyl na benzenu.','o-xylen':OMPX,'m-xylen':OMPX,'p-xylen':OMPX,
+  styren:'Styren má dvojnou vazbu v boční větvi: ethenyl, ne ethyl.',kumen:'Kumen = isopropylbenzen, větev připojená prostředním C.',naftalen:'Naftalen = dva kondenzované kruhy.',
+  antracen:'Tři kruhy v řadě = antracen, lomeně = fenantren.',fenantren:'Tři kruhy v řadě = antracen, lomeně = fenantren.',ethylen:'Ethylen = ethen, dvojná vazba.',acetylen:'Acetylen = ethyn, trojná vazba. Triviální názvy se koncovkami neřídí.'};
+const OMPL=['ortho (o-) 1,2','meta (m-) 1,3','para (p-) 1,4'];
+function trivItems(o){
+  const it=[];for(const g of ['tbenz','poly','teth'])if(o[g])for(const k of TGRP[g]){if(o.tqa)it.push('A:'+k);if(o.tqb&&g!=='poly'&&k!=='benzen')it.push('B:'+k)}
+  if(o.tomp)OMPL.forEach((_,i)=>it.push('C:'+i));
+  if(!it.length)for(const g of ['tbenz','poly','teth'])if(o[g])TGRP[g].forEach(k=>it.push('A:'+k));
+  return it.length?it:TGRP.tbenz.map(k=>'A:'+k);
+}
+/* míchaný balíček: dobere se celý, pak se zamíchá znovu; stejná položka nikdy dvakrát po sobě */
+let TDECK=[],TSIG='',TLAST=null;
+function drawTriv(){
+  const o=Object.assign({},OPTDEF,OPT),it=trivItems(o),sig=it.join();
+  if(sig!==TSIG){TSIG=sig;TDECK=[]}
+  if(!TDECK.length){TDECK=shuffle([...it]);const L=TDECK.length-1;if(L>0&&TDECK[L]===TLAST)[TDECK[0],TDECK[L]]=[TDECK[L],TDECK[0]]}
+  return TLAST=TDECK.pop();
+}
+function trivMol(k){
+  if(TGRP.poly.includes(k)){for(let t=0;t<5;t++){const r=genPoly({},k);if(r)return r}}
+  if(k==='ethylen'||k==='acetylen'){const m={atoms:[{id:0,x:0,y:0},{id:1,x:1,y:0}],bonds:[{a:0,b:1,o:k==='ethylen'?2:3}]};return {m,sol:solve(m)}}
+  const {atoms,bonds,ang}=ringBase(6,[2,1,2,1,2,1]),m={atoms,bonds},p=ri(0,5);
+  ({toluen:[['m',0]],'o-xylen':[['m',0],['m',1]],'m-xylen':[['m',0],['m',2]],'p-xylen':[['m',0],['m',3]],styren:[['v',0]],kumen:[['i',0]],benzen:[]})[k].forEach(([kd,d])=>subAt(m,ang,(p+d)%6,kd));
+  return {m,sol:solve(m)};
+}
+function trivQ(item){
+  const o=Object.assign({},OPTDEF,OPT),[t,k]=item.split(':');
+  if(t==='A'){const r=trivMol(k);return {type:'A',key:k,m:r.m,sol:r.sol,ans:k,lab:'triviální název',pickT:'Triviální název',
+      opts:[...(o.tbenz||o.poly?['benzen']:[]),...(o.tbenz?TGRP.tbenz.slice(1):[]),...(o.poly?TGRP.poly:[]),...(o.teth?TGRP.teth:[])],
+      info:(TSYS[k]!==k?`Systematicky: ${TSYS[k]}. `:'')+TEXPL[k]}}
+  if(t==='B')return {type:'B',key:k,show:k,ans:TSYS[k],lab:'systematický název',pickT:'Systematický název',
+      opts:[...(o.tbenz?['methylbenzen','1,2-dimethylbenzen','1,3-dimethylbenzen','1,4-dimethylbenzen','ethenylbenzen','isopropylbenzen','ethylbenzen','propylbenzen']:[]),...(o.teth?['ethen','ethyn','ethan']:[])],
+      info:`${k} = ${TSYS[k]}. ${TEXPL[k]}`};
+  /* typ C: benzen se dvěma různými substituenty, poloha slovem */
+  const d=+k+1;
+  for(let tr=0;tr<50;tr++){const {atoms,bonds,ang}=ringBase(6,[2,1,2,1,2,1]),m={atoms,bonds},p=ri(0,5),ks=shuffle(['m','e','Cl','Br','F','I','i','v']);
+    if(!subAt(m,ang,p,ks[0])||!subAt(m,ang,(p+d)%6,ks[1]))continue;const sol=solve(m);if(!sol||omp(sol)!==d)continue;
+    return {type:'C',key:k,m,sol,ans:OMPL[k],lab:'poloha',pickT:'Poloha substituentů',opts:OMPL,info:`${sol.name}: poloha ${OMPL[k].replace(/ \d,\d$/,'')}. ${OMPX}`}}
+}
+const TQTXT={A:{t:'Jak se jmenuje?',s:'Vyber triviální název.'},B:{t:'Systematicky?',s:'Jak se tahle látka jmenuje systematicky?'},C:{t:'Poloha?',s:'Ortho, meta, nebo para?'}};
+const TRULE=`<table class="tt"><tr><th>triviální</th><th>systematický</th><th>vzorec</th></tr>${[['benzen','benzen','C₆H₆'],['toluen','methylbenzen','C₇H₈'],['o-xylen','1,2-dimethylbenzen','C₈H₁₀'],['m-xylen','1,3-dimethylbenzen','C₈H₁₀'],['p-xylen','1,4-dimethylbenzen','C₈H₁₀'],['styren','ethenylbenzen','C₈H₈'],['kumen','isopropylbenzen','C₉H₁₂'],['naftalen','naftalen','C₁₀H₈'],['antracen','antracen','C₁₄H₁₀'],['fenantren','fenantren','C₁₄H₁₀'],['ethylen','ethen','C₂H₄'],['acetylen','ethyn','C₂H₂']].map(r=>`<tr><td>${r.join('</td><td>')}</td></tr>`).join('')}</table>Poloha dvou substituentů na benzenu: ${OMPX}`;
+
 /* ---------- nastavení ---------- */
 let OPT=Object.assign({},OPTDEF,store.get('nz-opt',{}));
-/* p = podmínka (rodič): podvolba je odsazená (sub) a skrytá, dokud rodič není zapnutý */
+/* p = podmínka (rodič): podvolba je odsazená (sub) a skrytá, dokud rodič není zapnutý
+   m = režim, ve kterém se řádek ukazuje; g = skupina, ve které musí zůstat aspoň jedna volba zapnutá */
 const SETS=[
- {h:'Postup'},
- {k:'hyd',t:'Doplňovat vodíky',d:'první krok, jinak jsou hotové'},
- {h:'Vazby'},
- {k:'dbl',t:'Dvojné vazby',d:'alkeny, -en'},
- {k:'tri',t:'Trojné vazby',d:'alkyny, -yn'},
- {k:'multi',t:'Víc násobných vazeb',d:'dieny, en-yny',sub:1,p:o=>o.dbl||o.tri},
- {h:'Větve'},
- {k:'longAlk',t:'Delší větve',d:'ethyl, propyl, butyl'},
- {k:'iso',t:'Isopropyl',d:'větev připojená prostředním C'},
- {h:'Cykly a areny'},
- {k:'cyclo',t:'Cykly',d:'cykloalkany, cykloalkeny'},
- {k:'arom',t:'Areny',d:'benzen, toluen, xyleny, styren…'},
- {k:'fenyl',t:'Fenyl a benzyl',d:'benzen jako předpona',sub:1,p:o=>o.arom},
- {k:'onlyCyclo',t:'Jen cykly',d:'každý příklad bude cyklus',p:o=>o.cyclo||o.arom},
- {h:'Deriváty'},
- {k:'halo',t:'Halogenderiváty',d:'fluor, chlor, brom, jod'},
- {k:'xhal',t:'Halogen v každém příkladu',sub:1,p:o=>o.halo},
- {k:'ol',t:'Alkoholy',d:'-OH, koncovka -ol'},
- {k:'onal',t:'Aldehydy a ketony',d:'=O, koncovky -al a -on'},
- {k:'acid',t:'Karboxylové kyseliny',d:'-COOH, kyselina …ová'},
- {k:'pred',t:'Skupiny i jako předpona',d:'hydroxy-, oxo-',sub:1,p:o=>o.ol||o.onal||o.acid},
+ {k:'mode',t:'Režim',seg:[['sys','Systematické'],['triv','Triviální názvy']]},
+ {h:'Postup',m:'sys'},
+ {k:'hyd',t:'Doplňovat vodíky',d:'první krok, jinak jsou hotové',m:'sys'},
+ {h:'Vazby',m:'sys'},
+ {k:'dbl',t:'Dvojné vazby',d:'alkeny, -en',m:'sys'},
+ {k:'tri',t:'Trojné vazby',d:'alkyny, -yn',m:'sys'},
+ {k:'multi',t:'Víc násobných vazeb',d:'dieny, en-yny',sub:1,p:o=>o.dbl||o.tri,m:'sys'},
+ {h:'Větve',m:'sys'},
+ {k:'longAlk',t:'Delší větve',d:'ethyl, propyl, butyl',m:'sys'},
+ {k:'iso',t:'Isopropyl',d:'větev připojená prostředním C',m:'sys'},
+ {h:'Cykly a areny',m:'sys'},
+ {k:'cyclo',t:'Cykly',d:'cykloalkany, cykloalkeny',m:'sys'},
+ {k:'arom',t:'Areny',d:'benzen a jeho deriváty',m:'sys'},
+ {k:'fenyl',t:'Fenyl a benzyl',d:'benzen jako předpona',sub:1,p:o=>o.arom,m:'sys'},
+ {k:'onlyCyclo',t:'Jen cykly',d:'každý příklad bude cyklus',p:o=>o.cyclo||o.arom,m:'sys'},
+ {h:'Deriváty',m:'sys'},
+ {k:'halo',t:'Halogenderiváty',d:'fluor, chlor, brom, jod',m:'sys'},
+ {k:'xhal',t:'Halogen v každém příkladu',sub:1,p:o=>o.halo,m:'sys'},
+ {k:'ol',t:'Alkoholy',d:'-OH, koncovka -ol',m:'sys'},
+ {k:'onal',t:'Aldehydy a ketony',d:'=O, koncovky -al a -on',m:'sys'},
+ {k:'acid',t:'Karboxylové kyseliny',d:'-COOH, kyselina …ová',m:'sys'},
+ {k:'pred',t:'Skupiny i jako předpona',d:'hydroxy-, oxo-',sub:1,p:o=>o.ol||o.onal||o.acid,m:'sys'},
+ {h:'Co procvičovat',m:'triv'},
+ {k:'tbenz',t:'Deriváty benzenu',d:'toluen, xyleny, styren, kumen',m:'triv',g:'what'},
+ {k:'poly',t:'Polycyklické areny',d:'naftalen, antracen, fenantren',m:'triv',g:'what'},
+ {k:'teth',t:'Ethylen a acetylen',d:'ethen, ethyn',m:'triv',g:'what'},
+ {k:'tomp',t:'Poloha o-, m-, p-',d:'ortho, meta, para',m:'triv',g:'what'},
+ {h:'Typ otázky',m:'triv'},
+ {k:'tqa',t:'Struktura → název',m:'triv',g:'qt'},
+ {k:'tqb',t:'Triviální → systematický',m:'triv',g:'qt'},
  {h:'Zobrazení'},
  {k:'ringStyle',t:'Zápis benzenu',seg:[['circle','kroužek'],['kekule','Kekulé']]},
- {h:'Extrém'},
- {k:'xder',t:'Vždy skupiny -OH, =O, -COOH',d:'zapne je, i když jsou výš vypnuté'}
+ {h:'Extrém',m:'sys'},
+ {k:'xder',t:'Vždy skupiny -OH, =O, -COOH',d:'zapne je, i když jsou výš vypnuté',m:'sys'}
 ];
+const setVis=x=>(!x.m||x.m===OPT.mode)&&(!x.p||x.p(OPT));
+const setLock=x=>!!x.g&&!!OPT[x.k]&&SETS.filter(y=>y.g===x.g&&OPT[y.k]).length===1;
 let setSnap='';
 const EFF=()=>{const o=deps(OPT);return Object.assign(o,S.level===4&&o.xder&&!(o.ol||o.onal||o.acid)?{ol:true,onal:true,acid:true}:{})};
 function renderSets(){
   $('#setList').innerHTML=SETS.map(x=>{
-    if(x.h)return `<p class="sethead">${x.h}</p>`;
-    const cls='set'+(x.sub?' sub':'')+(!x.p||x.p(OPT)?'':' off');
+    if(x.h)return `<p class="sethead${!x.m||x.m===OPT.mode?'':' off'}">${x.h}</p>`;
+    const lk=setLock(x),cls='set'+(x.sub?' sub':'')+(setVis(x)?'':' off')+(lk?' locked':'');
     if(x.seg)return `<div class="${cls}" data-row="${x.k}"><span>${x.t}</span><div class="seg" role="radiogroup" aria-label="${x.t}">${x.seg.map(([v,l])=>`<button role="radio" data-k="${x.k}" data-v="${v}" aria-checked="${OPT[x.k]===v}">${l}</button>`).join('<span class="segsep" aria-hidden="true">|</span>')}</div></div>`;
-    return `<div class="${cls}" data-row="${x.k}"><span>${x.t}${x.d?`<small>${x.d}</small>`:''}</span><button class="sw" role="switch" data-k="${x.k}" aria-checked="${!!OPT[x.k]}" aria-label="${x.t}"></button></div>`}).join('');
+    return `<div class="${cls}" data-row="${x.k}"><span>${x.t}${x.d?`<small>${x.d}</small>`:''}${x.g?'<small class="lock">aspoň jedna musí zůstat zapnutá</small>':''}</span><button class="sw" role="switch" data-k="${x.k}" aria-checked="${!!OPT[x.k]}" aria-label="${x.t}"${lk?' disabled':''}></button></div>`}).join('');
 }
-/* po přepnutí: stav přepínačů a plynulé objevení/schování podvoleb (výška a průhlednost, do 200 ms) */
+/* po přepnutí: stav přepínačů, pojistka poslední zapnuté volby a plynulé objevení/schování podvoleb (výška a průhlednost, do 200 ms) */
 function syncSets(){
   SETS.forEach(x=>{if(x.h)return;const row=$(`#setList [data-row="${x.k}"]`);if(!row)return;
     if(x.seg)row.querySelectorAll('[data-v]').forEach(b=>b.setAttribute('aria-checked',OPT[x.k]===b.dataset.v));
-    else row.querySelector('.sw').setAttribute('aria-checked',!!OPT[x.k]);
-    const vis=!x.p||x.p(OPT);if(vis===!row.classList.contains('off'))return;
+    else{const sw=row.querySelector('.sw'),lk=setLock(x);sw.setAttribute('aria-checked',!!OPT[x.k]);sw.disabled=lk;row.classList.toggle('locked',lk)}
+    const vis=setVis(x);if(vis===!row.classList.contains('off'))return;
     row.getAnimations().forEach(a=>a.cancel());
     if(RM.matches||!row.animate){row.classList.toggle('off',!vis);return}
     if(vis){row.classList.remove('off');const h=row.offsetHeight;row.animate([{height:'0px',minHeight:'0px',opacity:0},{height:h+'px',minHeight:'0px',opacity:1}],{duration:180,easing:'ease-out'})}
     else{const h=row.offsetHeight,an=row.animate([{height:h+'px',minHeight:'0px',opacity:1},{height:'0px',minHeight:'0px',opacity:0}],{duration:160,easing:'ease-in'});an.onfinish=()=>row.classList.add('off')}});
+}
+/* přepnutí režimu: nastavení se zavře a hned je tu nový příklad; série se počítá zvlášť */
+function setMode(v){
+  if(OPT.mode===v)return;OPT.mode=v;store.set('nz-opt',OPT);S.streak=+store.get(SKEY(),0)||0;
+  $('#setSheet').classList.remove('show');newProblem();
 }
 function openSets(){setSnap=JSON.stringify(OPT);renderSets();const sh=$('#setSheet');sh.classList.add('show');anim(sh.querySelector('.in'),[{transform:'translateY(100%)'},{transform:'none'}],{duration:240,easing:'cubic-bezier(.3,.8,.3,1)'})}
 function closeSets(){$('#setSheet').classList.remove('show');store.set('nz-opt',OPT);
@@ -673,7 +746,8 @@ function closeSets(){$('#setSheet').classList.remove('show');store.set('nz-opt',
   const a=JSON.parse(setSnap);a.ringStyle=OPT.ringStyle;if(JSON.stringify(a)===JSON.stringify(OPT)){build(false);paintFoot()}else newProblem()}
 
 /* ---------- stav ---------- */
-const S={level:+store.get('nz-level',1)||1,streak:+store.get('nz-streak',0)||0,
+const SKEY=()=>OPT.mode==='triv'?'nz-streak-triv':'nz-streak';
+const S={level:+store.get('nz-level',1)||1,streak:+store.get(SKEY(),0)||0,
   step:0,ok:false,final:false,h:{},sel:null,bad:new Set(),path:[],dir:null,lock:false,nm:null,badF:new Set(),helped:false};
 let SIDE={},M=null,SOL=null,ADJ=null,POS={},SC=60,FS=22,ATOM={},LINES=[],ORDER=[],MOLB=0;
 /* čárový vzorec: SKEL = uložená volba, S.skelVis = co je právě vidět, SKT = 0 plný … 1 čárový (během přechodu mezi) */
@@ -709,7 +783,7 @@ function layout(){
   stage.style.minHeight='';
   /* místo pro vyplněný název (i když ještě není vidět), aby se nákres v posledním kroku vešel bez posouvání */
   let fH=0;
-  if(S.ring||S.step===3){const sh=nameEl.classList.contains('show'),cur=S.nm;S.nm=filledNm();nameEl.classList.add('show');renderName();
+  if((S.ring||S.step===3)&&!S.triv){const sh=nameEl.classList.contains('show'),cur=S.nm;S.nm=filledNm();nameEl.classList.add('show');renderName();
     fH=nameEl.offsetHeight;S.nm=cur;renderName();nameEl.classList.toggle('show',sh)}
   if(S.step===3)reserve=Math.max(reserve,fH);
   if(S.skelVis)return layoutSkel(top,footH,extra,reserve);
@@ -886,6 +960,9 @@ function updateBonds(){
     d.seg={ax:p.x,ay:p.y,bx:d.x-ux*e,by:d.y-uy*e};d.l.setAttribute('x1',p.x);d.l.setAttribute('y1',p.y);d.l.setAttribute('x2',d.seg.bx);d.l.setAttribute('y2',d.seg.by)});
 }
 function build(animate){
+  const tb=!!(S.triv&&S.tq&&!S.tq.m);
+  $('#qBig').classList.toggle('hide',!tb);board.classList.toggle('hide',tb);board.classList.toggle('view',!!S.triv);
+  if(tb){$('#qBig').textContent=S.tq.show;bondG.textContent='';atomL.textContent='';numL.innerHTML='';hlG.innerHTML='';ATOM={};LINES=[];CIRC=[];DECO=[];placePop();return}
   layout();
   bondG.textContent='';atomL.textContent='';ATOM={};LINES=[];if(!S.skelVis)DECO=[];
   if(SKANIM&&!SKBUILD){SKANIM=false;SKTOK++}
@@ -921,7 +998,7 @@ function drawIn(){
     li.ls.forEach((l,i)=>{const n=li.lens[i]||li.len;l.style.strokeDasharray=n;const an=l.animate([{strokeDashoffset:fwd?n:-n},{strokeDashoffset:0}],{duration:dur,delay:d,easing:'cubic-bezier(.55,0,.3,1)',fill:'backwards'});an.onfinish=()=>l.style.strokeDasharray=''})});
   M.atoms.forEach(a=>{const e=ATOM[a.id],d=dep[a.id]?dep[a.id]*step+80+dur*.55:0;
     e.animate([{opacity:0},{opacity:1}],{duration:200,delay:d,easing:'ease-out',fill:'backwards'});
-    e.querySelector('.slot').animate([{opacity:0},{opacity:1}],{duration:240,delay:d+200,fill:'backwards'})});
+    if(!e.classList.contains('sk'))e.querySelector('.slot').animate([{opacity:0},{opacity:1}],{duration:240,delay:d+200,fill:'backwards'})});
   /* kroužek se dokreslí tahem pera jako poslední */
   CIRC.forEach((C,i)=>{const n=2*Math.PI*C.r+2;C.el.style.strokeDasharray=n;const an=C.el.animate([{strokeDashoffset:n},{strokeDashoffset:0}],{duration:420,delay:maxD*step+80+dur*.6+i*160,easing:'cubic-bezier(.55,0,.3,1)',fill:'backwards'});an.onfinish=()=>C.el.style.strokeDasharray=''});
   const pop=$('#hpop'),ld=$('#leader'),t=maxD*step+260;
@@ -1071,16 +1148,17 @@ function placePop(){
 
 /* ---------- hlavička a panel ---------- */
 function paintHead(){
-  const st=Math.min(S.step,3);
-  const T=stepTxt(st),seq=S.poly?(OPT.hyd?[0,3]:[3]):(OPT.hyd?[0,1,2,3]:[1,2,3]),idx=Math.max(0,seq.indexOf(st)),tot=seq.length;
-  $('#title').textContent=S.final?'Hotovo':T.t;
-  $('#sub').textContent=S.final?(S.streak>1?`Série ${S.streak} v řadě.`:'Celý postup máš za sebou.'):T.s;
-  $('#ruleText').textContent=T.r;
-  $('#stepNo').textContent=S.final?'':`${idx+1}/${tot}`;
-  $('#bar').style.width=((idx+(S.ok?1:0))/tot*100)+'%';
+  const st=Math.min(S.step,3),tr=!!S.triv;
+  $('.lvl').classList.toggle('hide',tr);$('#modeLab').classList.toggle('hide',!tr);
+  const T=tr?TQTXT[S.tq.type]:stepTxt(st),seq=S.poly?(OPT.hyd?[0,3]:[3]):(OPT.hyd?[0,1,2,3]:[1,2,3]),idx=Math.max(0,seq.indexOf(st)),tot=seq.length;
+  $('#title').textContent=S.final&&!tr?'Hotovo':T.t;
+  $('#sub').textContent=S.final?(S.streak>1?`Série ${S.streak} v řadě.`:tr?'Další otázka je připravená.':'Celý postup máš za sebou.'):T.s;
+  if(tr)$('#ruleText').innerHTML=TRULE;else $('#ruleText').textContent=T.r;
+  $('#stepNo').textContent=S.final||tr?'':`${idx+1}/${tot}`;
+  $('#bar').style.width=(tr?(S.ok?100:0):(idx+(S.ok?1:0))/tot*100)+'%';
   $('#lvl').value=S.level;
   $('#nameArea').classList.toggle('show',S.step===3);
-  const sb=$('#skelBtn');sb.classList.toggle('hide',S.step<2);sb.textContent=S.skelVis?'plný vzorec':'čárový vzorec';sb.setAttribute('aria-pressed',!!S.skelVis);
+  const sb=$('#skelBtn');sb.classList.toggle('hide',S.step<2||(tr&&!S.tq.m));sb.textContent=S.skelVis?'plný vzorec':'čárový vzorec';sb.setAttribute('aria-pressed',!!S.skelVis);
   paintFoot();
 }
 /* přepnutí plný ↔ čárový vzorec: atomy se posunou, popisky uhlíků plynule zmizí, vazby se přepočítávají každý snímek */
@@ -1139,11 +1217,21 @@ function hideFb(){$('#fb').className='fb'}
 function hush(){$('#msg').classList.remove('show');hideFb()}
 
 /* ---------- průběh ---------- */
+function newTriv(){
+  closePick();
+  const q=trivQ(drawTriv());
+  if(q.m){M=q.m;SOL=q.sol;ADJ=SOL.adj;SOL.triv=trivialName(SOL)}else{M={atoms:[],bonds:[]};SOL={best:{P:[],subs:[]},adj:[],name:'',tokens:[]};ADJ=[]}
+  Object.assign(S,{step:3,ok:false,final:false,h:{},sel:null,bad:new Set(),path:[],dir:null,lock:false,badF:new Set(),helped:false,ring:SOL.ring||null,arom:!!SOL.arom,poly:!!SOL.poly,r1:null,rot:null,skelVis:!!(SKEL&&q.m),triv:true,tq:q,nm:emptyNm()});
+  SKANIM=false;DECO=[];
+  M.atoms.forEach(a=>{if(!a.t)S.h[a.id]=4-val(ADJ,a.id)});
+  hush();renderName();paintHead();build(!!q.m);paintFoot();
+}
 function newProblem(){
+  if(OPT.mode==='triv')return newTriv();
   closePick();
   const g=generate(S.level,OPT)||generate(1,OPT)||generate(1,{...OPT,xhal:false})||generate(1);M=g.m;SOL=g.sol;ADJ=SOL.adj;SOL.triv=trivialName(SOL);
   ORDER=M.atoms.filter(a=>!a.t).sort((a,b)=>a.y-b.y||a.x-b.x).map(a=>a.id);
-  Object.assign(S,{step:0,ok:false,final:false,h:{},sel:ORDER[0],bad:new Set(),path:[],dir:null,lock:false,nm:null,badF:new Set(),helped:false,ring:SOL.ring||null,arom:!!SOL.arom,poly:!!SOL.poly,r1:null,rot:null,skelVis:false});SKANIM=false;DECO=[];
+  Object.assign(S,{step:0,ok:false,final:false,h:{},sel:ORDER[0],bad:new Set(),path:[],dir:null,lock:false,nm:null,badF:new Set(),helped:false,ring:SOL.ring||null,arom:!!SOL.arom,poly:!!SOL.poly,r1:null,rot:null,skelVis:false,triv:false,tq:null});SKANIM=false;DECO=[];
   if(!OPT.hyd){M.atoms.forEach(a=>{if(!a.t)S.h[a.id]=4-val(ADJ,a.id)});S.sel=null;S.step=S.poly?3:1;if(S.poly){S.nm=emptyNm();renderName()}}
   hush();paintHead();build(true);paintFoot();
   if(S.step>=2&&SKEL&&!S.skelVis)setSkel(true);
@@ -1264,7 +1352,7 @@ function numMsg(c){const p=[];if(c.pl&&c.pl.length)p.push('hlavní skupina '+c.p
 const nameEl=$('#nameArea');
 function nmString(){
   const n=S.nm;if(!n)return'';
-  if(S.poly)return n.stem;
+  if(S.poly||S.triv)return n.stem;
   let out=n.grp&&n.grp.suf==='ová'?'kyselina ':'';
   n.subs.filter(g=>g.alk).forEach((g,i)=>{const l=g.locs.join(',');out+=(i?'-':'')+(l?l+'-':'')+g.mult+g.alk});
   out+=n.stem;
@@ -1276,6 +1364,7 @@ function fieldBtn(key,val,ph,dis){const bad=S.badF.has(key)?' bad':'',open=PK&&P
   return `<button class="f${val?'':' empty'}${bad}${open}" data-f="${key}"${dis?' disabled':''}>${val?esc(val):ph}</button>`}
 function renderName(){
   const n=S.nm;if(!n){nameEl.innerHTML='';return}
+  if(S.triv){nameEl.innerHTML=`<div class="nrow"><small>${S.tq.lab}</small><span class="grp">${fieldBtn('tans',n.stem,'vyber')}</span></div>`;paintFoot();return}
   if(S.poly){const str=nmString();nameEl.innerHTML=`<div class="nrow"><small>název arenu</small><span class="grp">${fieldBtn('pstem',n.stem,'vyber')}</span></div><div class="preview${str?'':' empty'}" aria-live="polite">${str?esc(str):'tady bude název'}</div>`;paintFoot();return}
   const hasG=!S.ring&&(EFF().ol||EFF().onal||EFF().acid),bz=NOEND.has(n.stem);
   let h=`<div class="nrow"><small>${EFF().halo?'větve a předpony':'větve'}</small>`;
@@ -1294,12 +1383,13 @@ const PICK={
   locs:{t:'Čísla',multi:true,cols:6,opts:[1,2,3,4,5,6,7,8,9,10,11,12].map(String)},
   mult:{t:'Násobná předpona',cols:4,opts:['','di','tri','tetra'],lab:{'':'žádná'}},
   alk:{t:'Větev nebo předpona',cols:2,optsF:()=>{const E=EFF();return ['methyl','ethyl','propyl','isopropyl','butyl',...(E.halo?['fluor','chlor','brom','jod']:[]),...(E.pred&&(E.ol||E.onal||E.acid)?['hydroxy','oxo']:[]),...(E.fenyl?['fenyl','benzyl']:[])]}},
+  triv:{get t(){return S.tq?S.tq.pickT:'Odpověď'},get cols(){return S.tq&&S.tq.type==='C'?1:2},optsF:()=>S.tq?S.tq.opts:[]},
   poly:{t:'Název arenu',cols:2,opts:['benzen','naftalen','antracen','fenantren']},
   stem:{t:'Kmen',cols:4,optsF:()=>[...STEMS.slice(1).flatMap(s=>[s,s+'a']),...(EFF().arom?['benzen']:[])]},
   end:{t:'Koncovka',cols:3,opts:['an','en','yn']},
   suf:{t:'Přípona podle skupiny',cols:2,optsF:()=>[...(EFF().ol?['ol']:[]),...(EFF().onal?['on','al']:[]),...(EFF().acid?['ová']:[])],lab:{ol:'-ol (alkohol)',on:'-on (keton)',al:'-al (aldehyd)','ová':'kyselina …ová'}}
 };
-function getF(key){const n=S.nm;if(key==='pstem')return{obj:n,prop:'stem',kind:'poly'};if(key==='stem')return{obj:n,prop:'stem',kind:'stem'};if(key.startsWith('g.'))return{obj:n.grp,prop:key.slice(2),kind:key.slice(2)};const [g,prop]=key.split('.'),arr=g[0]==='s'?n.subs:n.bonds;return{obj:arr[+g.slice(1)],prop,kind:prop,arr,idx:+g.slice(1),grp:g[0]}}
+function getF(key){const n=S.nm;if(key==='tans')return{obj:n,prop:'stem',kind:'triv'};if(key==='pstem')return{obj:n,prop:'stem',kind:'poly'};if(key==='stem')return{obj:n,prop:'stem',kind:'stem'};if(key.startsWith('g.'))return{obj:n.grp,prop:key.slice(2),kind:key.slice(2)};const [g,prop]=key.split('.'),arr=g[0]==='s'?n.subs:n.bonds;return{obj:arr[+g.slice(1)],prop,kind:prop,arr,idx:+g.slice(1),grp:g[0]}}
 function openPick(key){
   const f=getF(key),P=PICK[f.kind];PK={key,...f};
   const cur=f.obj[f.prop];
@@ -1353,8 +1443,19 @@ function target(){
   return T;
 }
 function filledNm(){const T=target();return {subs:T.subs.map(g=>({...g,locs:[...g.locs]})),stem:T.stem,cyc:/^cyklo/.test(T.stem),bonds:T.bonds.length?T.bonds.map(b=>({...b,locs:[...b.locs]})):[{locs:[],mult:'',end:''}],grp:{...T.grp,locs:[...T.grp.locs]}}}
+/* triviální režim: odpověď je hned vyhodnocená, vždy se správnou odpovědí a krátkým vysvětlením */
+function trivEnd(ok){
+  const q=S.tq;S.final=true;S.ok=true;
+  if(ok&&!S.helped)S.streak++;else S.streak=0;store.set(SKEY(),S.streak);
+  if(!ok)S.badF=new Set(['tans']);renderName();
+  say(ok?'ok':'bad',ok?(S.helped?'Správná odpověď:':'Správně.'):'Ještě ne.','');
+  $('#fbM').innerHTML=`${ok?'':'Správně je '}<b>${esc(q.ans)}</b><span class="fbx">${esc(q.info)}</span>`;$('#fbM').classList.remove('hide');
+  if(!ok){$('#fbBtn').textContent='Další příklad';$('#fbHelp').classList.add('hide');fbAfter=null}
+  paintHead();
+}
 function checkName(){
   closePick();
+  if(S.triv)return trivEnd(S.nm.stem===S.tq.ans);
   const str=nmString();
   if(str===SOL.name)return finish(str);
   if(S.poly){S.badF=new Set(['pstem']);renderName();nameEl.querySelectorAll('.f.bad').forEach(e=>e.classList.add('shake'));
@@ -1393,7 +1494,7 @@ function checkName(){
 }
 function finish(str){
   if(!S.helped)S.streak++;else S.streak=0;
-  store.set('nz-streak',S.streak);
+  store.set(SKEY(),S.streak);
   S.final=true;S.ok=true;S.badF.clear();renderName();
   anim(nameEl.querySelector('.preview'),[{transform:'none'},{transform:'translateY(-5px)'},{transform:'none'}],{duration:420,easing:'ease-in-out'});
   /* jen pasivní poznámka s triviálním názvem, pokud ho látka má */
@@ -1406,6 +1507,7 @@ function finish(str){
 /* nevím */
 function help(){
   S.helped=true;hideFb();
+  if(S.triv){closePick();S.nm.stem=S.tq.ans;trivEnd(true);return}
   if(S.step===0){M.atoms.forEach(a=>{if(!a.t)S.h[a.id]=4-val(ADJ,a.id)});S.bad.clear();S.sel=null;S.ok=true;M.atoms.forEach(a=>paintSlot(a.id,true));updateBonds();solved('Takhle to vychází.','Vodíků je vždy 4 minus počet vazeb k uhlíkům.');return}
   if(S.step===1&&S.ring){S.path=[...S.ring];S.ok=true;paintHL();solved('Základem je cyklus.',`Má ${S.ring.length} uhlíků.`);return}
   if(S.step===1){S.path=[...SOL.best.P];S.ok=true;paintHL();solved('Tudy vede hlavní řetězec.',`Má ${S.path.length} uhlíků.`);return}
@@ -1437,14 +1539,14 @@ $('#help').addEventListener('click',help);
 $('#skelBtn').addEventListener('click',()=>{SKEL=!S.skelVis;store.set('nz-skel',SKEL);setSkel(SKEL)});
 $('#setBtn').addEventListener('click',openSets);
 $('#setOk').addEventListener('click',closeSets);
-$('#setReset').addEventListener('click',()=>{OPT=Object.assign({},OPTDEF);syncSets()});
-$('#setList').addEventListener('click',e=>{const g=e.target.closest('.seg button');if(g){OPT[g.dataset.k]=g.dataset.v;syncSets();return}
-  const b=e.target.closest('.sw');if(!b)return;OPT[b.dataset.k]=!OPT[b.dataset.k];syncSets()});
+$('#setReset').addEventListener('click',()=>{OPT=Object.assign({},OPTDEF,{mode:OPT.mode});syncSets()});
+$('#setList').addEventListener('click',e=>{const g=e.target.closest('.seg button');if(g){if(g.dataset.k==='mode')return setMode(g.dataset.v);OPT[g.dataset.k]=g.dataset.v;syncSets();return}
+  const b=e.target.closest('.sw');if(!b||b.disabled)return;OPT[b.dataset.k]=!OPT[b.dataset.k];syncSets()});
 $('#fbHelp').addEventListener('click',help);
 $('#fbBtn').addEventListener('click',()=>{if(S.ok){hideFb();return next()}const a=fbAfter;fbAfter=null;hideFb();a&&a()});
 $('#ruleBtn').addEventListener('click',()=>{const o=$('#ruleText').classList.toggle('open');$('#ruleBtn').setAttribute('aria-expanded',o);build(false);paintFoot()});
 $('#lvl').addEventListener('change',e=>{S.level=+e.target.value;store.set('nz-level',S.level);newProblem()});
-$('#newBtn').addEventListener('click',()=>{if(S.step>0||Object.keys(S.h).length){S.streak=0;store.set('nz-streak',0)}newProblem()});
+$('#newBtn').addEventListener('click',()=>{if(S.step>0||Object.keys(S.h).length){S.streak=0;store.set(SKEY(),0)}newProblem()});
 let rzT=0;const rebuild=()=>{clearTimeout(rzT);rzT=setTimeout(()=>{if(M){build(false);paintFoot()}},100)};
 window.addEventListener('resize',rebuild);
 let lastW=0;const ro=new ResizeObserver(()=>{if(M&&stage.clientWidth!==lastW){lastW=stage.clientWidth;rebuild()}});ro.observe(stage);
