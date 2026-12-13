@@ -385,7 +385,7 @@ function allowed(sol,o){
   if((names.has('fenyl')||names.has('benzyl'))&&!o.fenyl)return false;
   if(b.arom&&!o.arom)return false;
   if(names.has('ethenyl')&&!o.dbl)return false;
-  if(sol.poly&&!(o.arom&&o.poly))return false;
+  if(sol.poly)return false; /* polycykly jen v režimu triviálních názvů */
   return true;
 }
 const HALS=['F','Cl','Br','I'];
@@ -415,7 +415,7 @@ function gen1(level,o){
   if(!cats.length)cats.push(o.onlyCyclo?'ring':'chain');
   const cat=pick(cats);
   if(cat==='ring'){const r=genRing(level,o);if(r)return r}
-  if(cat==='benz'){if(o.poly&&Math.random()<.2){const r=genPoly(o);if(r)return r}const r=genBenz(level,o);if(r)return r}
+  if(cat==='benz'){const r=genBenz(level,o);if(r)return r}
   return genChain(level,o);
 }
 function genChain(level,o){
@@ -632,7 +632,6 @@ const SETS=[
  {h:'Cykly a areny'},
  {k:'cyclo',t:'Cykly',d:'cykloalkany, cykloalkeny'},
  {k:'arom',t:'Areny',d:'benzen, toluen, xyleny, styren…'},
- {k:'poly',t:'Polycyklické areny',d:'naftalen, antracen, fenantren',sub:1,p:o=>o.arom},
  {k:'fenyl',t:'Fenyl a benzyl',d:'benzen jako předpona',sub:1,p:o=>o.arom},
  {k:'onlyCyclo',t:'Jen cykly',d:'každý příklad bude cyklus',p:o=>o.cyclo||o.arom},
  {h:'Deriváty'},
@@ -689,15 +688,15 @@ const RSTEPS={
  2:{t:'Očíslování',s:'Ťukni na uhlík s číslem 1, pak na souseda s číslem 2.',r:'Číslo 1 dostane uhlík dvojné vazby, a pokud žádná není, uhlík s větví. Pak se pokračuje směrem, kterým vyjdou nižší čísla. U cykloalkenu je dvojná vazba vždy mezi 1 a 2, takže se její číslo nepíše. Jediná větev na cyklu se nečísluje.'},
  3:{t:'Název',s:'Ťukni na políčko a vyber, co do něj patří.',r:'Větve abecedně s čísly, pak cyklo + kmen + koncovka. Methylcyklohexan, 1,2-dimethylcyklopentan, 3-methylcyklohexen, cyklohexa-1,3-dien.'}};
 const ASTEPS={1:{t:'Základ',s:'Ťukni na benzenové jádro.',r:'Areny jsou aromatické uhlovodíky, nejjednodušší je benzen. Kroužek v šestiúhelníku značí šest rovnocenných vazeb s delokalizovanými elektrony; zápis se střídavými dvojnými vazbami (Kekulé) znamená totéž. Benzen je základem názvu, ostatní jsou předpony.'},
- 2:{t:'Očíslování',s:'Ťukni na uhlík s číslem 1, pak na souseda s číslem 2.',r:'V benzenu se dvojné vazby nečíslují. Číslo 1 dostane uhlík s předponou a pokračuje se směrem, kterým vyjdou nejnižší čísla; při shodě rozhoduje abeceda. Jediná předpona se nečísluje: methylbenzen, chlorbenzen. Dva substituenty: 1,2 = ortho (o-), 1,3 = meta (m-), 1,4 = para (p-).'},
- 3:{t:'Název',s:'Ťukni na políčko a vyber, co do něj patří.',r:'Předpony abecedně s čísly a pak benzen: 1,2-dimethylbenzen, 1-brom-4-methylbenzen. Triviální názvy: toluen (methylbenzen), xyleny o-, m-, p- (dimethylbenzeny), styren (ethenylbenzen), kumen (isopropylbenzen). Benzen a jeho deriváty jsou monocyklické areny.'}};
+ 2:{t:'Očíslování',s:'Ťukni na uhlík s číslem 1, pak na souseda s číslem 2.',r:'V benzenu se dvojné vazby nečíslují. Číslo 1 dostane uhlík s předponou a pokračuje se směrem, kterým vyjdou nejnižší čísla; při shodě rozhoduje abeceda. Jediná předpona se nečísluje: methylbenzen, chlorbenzen.'},
+ 3:{t:'Název',s:'Ťukni na políčko a vyber, co do něj patří.',r:'Předpony abecedně s čísly a pak benzen: methylbenzen, 1,2-dimethylbenzen, ethenylbenzen, 1-brom-4-methylbenzen. Polohu substituentů vyjadřují čísla.'}};
 const PSTEPS={3:{t:'Název',s:'Ťukni na políčko a vyber název arenu.',r:'Polycyklické areny mají kondenzované kruhy se společnými hranami: naftalen dva, antracen tři v řadě, fenantren tři lomeně. Monocyklický je benzen a jeho deriváty. Kroužek v každém kruhu značí delokalizované elektrony. Uhlíky na spojení kruhů vodík nemají.'}};
 const stepTxt=st=>S.poly&&PSTEPS[st]?PSTEPS[st]:S.arom&&ASTEPS[st]?ASTEPS[st]:S.ring&&RSTEPS[st]?RSTEPS[st]:STEPS[st];
 const STEPS=[
  {t:'Doplň vodíky',s:'Ťukni na uhlík a v bublině vyber, jak má vypadat.',r:'Uhlík má vždy čtyři vazby. Vodíků je tolik, kolik vazeb mu zbývá: 4 − vazby k ostatním uhlíkům. Dvojná vazba se počítá za dvě, trojná za tři.'},
  {t:'Hlavní řetězec',s:'Táhni prstem od konce ke konci.',r:'Rozhoduje v tomto pořadí: uhlík hlavní skupiny (priorita COOH > CHO > C=O > OH; když jich je víc, tak všechny), co nejvíc násobných vazeb, co největší délka, co nejvíc substituentů. Řetězec může zahýbat a začíná i končí na koncovém uhlíku. Benzenové jádro do řetězce nepatří.'},
  {t:'Očíslování',s:'Ťukni na šipku u konce, odkud se čísluje.',r:'Nejnižší čísla dostane nejdřív hlavní skupina, pak násobné vazby, pak všechny předpony dohromady (větve, halogeny, hydroxy, oxo; porovnává se číslo po čísle, ne součet), při shodě předpona dřív v abecedě. Mezi dvojnou a trojnou vazbou vyhrává dvojná.'},
- {t:'Název',s:'Ťukni na políčko a vyber, co do něj patří.',r:'Předpony abecedně (di-, tri-, tetra- se nepočítá, isopropyl patří pod i, hydroxy pod h, oxo pod o) s čísly, pak kmen, -a- jen před di-/tri- v koncovce, čísla násobných vazeb, koncovka a přípona hlavní skupiny. Příponu má jen jedna skupina, ostatní jsou předpony. Například 3-ethyl-2-methylhexa-1,4-dien nebo 4-hydroxypentan-2-on. U -al a kyseliny se číslo nepíše. Triviálně: ethen = ethylen, ethyn = acetylen.'}
+ {t:'Název',s:'Ťukni na políčko a vyber, co do něj patří.',r:'Předpony abecedně (di-, tri-, tetra- se nepočítá, isopropyl patří pod i, hydroxy pod h, oxo pod o) s čísly, pak kmen, -a- jen před di-/tri- v koncovce, čísla násobných vazeb, koncovka a přípona hlavní skupiny. Příponu má jen jedna skupina, ostatní jsou předpony. Například 3-ethyl-2-methylhexa-1,4-dien nebo 4-hydroxypentan-2-on. U -al a kyseliny se číslo nepíše.'}
 ];
 
 /* ---------- nákres ---------- */
@@ -1296,7 +1295,7 @@ const PICK={
   mult:{t:'Násobná předpona',cols:4,opts:['','di','tri','tetra'],lab:{'':'žádná'}},
   alk:{t:'Větev nebo předpona',cols:2,optsF:()=>{const E=EFF();return ['methyl','ethyl','propyl','isopropyl','butyl',...(E.halo?['fluor','chlor','brom','jod']:[]),...(E.pred&&(E.ol||E.onal||E.acid)?['hydroxy','oxo']:[]),...(E.fenyl?['fenyl','benzyl']:[])]}},
   poly:{t:'Název arenu',cols:2,opts:['benzen','naftalen','antracen','fenantren']},
-  stem:{t:'Kmen',cols:4,optsF:()=>[...STEMS.slice(1).flatMap(s=>[s,s+'a']),...(EFF().arom?['benzen']:[])],triF:()=>{const E=EFF();return [...(E.arom?['toluen','o-xylen','m-xylen','p-xylen','styren','kumen']:[]),...(E.arom&&E.poly?['naftalen','antracen','fenantren']:[]),...(E.dbl?['ethylen']:[]),...(E.tri?['acetylen']:[])]}},
+  stem:{t:'Kmen',cols:4,optsF:()=>[...STEMS.slice(1).flatMap(s=>[s,s+'a']),...(EFF().arom?['benzen']:[])]},
   end:{t:'Koncovka',cols:3,opts:['an','en','yn']},
   suf:{t:'Přípona podle skupiny',cols:2,optsF:()=>[...(EFF().ol?['ol']:[]),...(EFF().onal?['on','al']:[]),...(EFF().acid?['ová']:[])],lab:{ol:'-ol (alkohol)',on:'-on (keton)',al:'-al (aldehyd)','ová':'kyselina …ová'}}
 };
@@ -1357,7 +1356,7 @@ function filledNm(){const T=target();return {subs:T.subs.map(g=>({...g,locs:[...
 function checkName(){
   closePick();
   const str=nmString();
-  if(str===SOL.name||(SOL.triv&&str===SOL.triv))return finish(str);
+  if(str===SOL.name)return finish(str);
   if(S.poly){S.badF=new Set(['pstem']);renderName();nameEl.querySelectorAll('.f.bad').forEach(e=>e.classList.add('shake'));
     const k=SOL.polyR.length;say('bad','Ještě ne.',S.nm.stem==='benzen'?`Benzen má jeden kruh, tady jsou ${k===2?'dva':'tři'}.`:(S.nm.stem==='naftalen')!==(k===2)?'Spočítej kruhy: naftalen má dva, antracen a fenantren tři.':'Antracen má tři kruhy v řadě, fenantren tři lomeně.');return}
   const T=target(),n=S.nm,bad=new Set();let m='';
@@ -1366,14 +1365,8 @@ function checkName(){
   if(!NOEND.has(n.stem))n.bonds.forEach((b,i)=>{if(!b.end)bad.add('b'+i+'.end')});
   if(!n.stem)bad.add('stem');
   if(bad.size)m='Ještě nemáš vyplněná všechna políčka.';
-  /* triviální název */
-  const tv=SOL.triv,sysNames=SOL.best.subs.map(x=>x.name);
-  if(!m&&TRIV.includes(n.stem)){bad.add('stem');
-    m=tv===n.stem?'Triviální název se píše sám, bez předpon a koncovek.'
-     :/xylen$/.test(n.stem)&&/xylen$/.test(tv||'')?'o = 1,2, m = 1,3, p = 1,4. Spočítej, kolik uhlíků je mezi methyly.'
-     :(n.stem==='styren'&&sysNames.includes('ethyl'))||(tv==='styren'&&us.some(g=>g.alk==='ethyl'))?'ethyl je –CH2–CH3, ethenyl je –CH=CH2 (má dvojnou vazbu).'
-     :tv?`Triviálně se tahle látka jmenuje jinak. Toluen = methylbenzen, xylen = dimethylbenzen, styren = ethenylbenzen, kumen = isopropylbenzen.`
-     :'Tahle látka triviální název nemá, pojmenuj ji systematicky.'}
+  /* triviální název sem nepatří (procvičuje se v samostatném režimu) */
+  if(!m&&TRIV.includes(n.stem)){bad.add('stem');m='To je triviální název. Tady se procvičuje systematický, např. methylbenzen.'}
   const SR={ova:4,'ová':4,al:3,on:2,ol:1},ug0=n.grp||{suf:''};
   if(!m&&ug0.suf&&T.grp.suf&&ug0.suf!==T.grp.suf&&SR[ug0.suf]<SR[T.grp.suf]){bad.add('g.suf');m='Přípona patří jen hlavní skupině (COOH > CHO > C=O > OH). Ta druhá jde dopředu jako předpona.'}
   const names=us.map(g=>g.alk),tn=T.subs.map(g=>g.alk);
@@ -1403,10 +1396,9 @@ function finish(str){
   store.set('nz-streak',S.streak);
   S.final=true;S.ok=true;S.badF.clear();renderName();
   anim(nameEl.querySelector('.preview'),[{transform:'none'},{transform:'translateY(-5px)'},{transform:'none'}],{duration:420,easing:'ease-in-out'});
-  const tv=SOL.triv,usedT=tv&&str===tv&&tv!==SOL.name,main=usedT?tv:SOL.name,info=[];
-  if(tv&&tv!==SOL.name)info.push(usedT?`Systematicky: ${SOL.name}.`:`Triviálně: ${tv}.`);
-  const op=omp(SOL);if(op)info.push(`Poloha ${['ortho (o-)','meta (m-)','para (p-)'][op-1]}.`);
-  if(SOL.poly)info.push(`Polycyklický aren, ${SOL.polyR.length} kruhy.`);else if(SOL.arom)info.push('Monocyklický aren, 1 kruh.');
+  /* jen pasivní poznámka s triviálním názvem, pokud ho látka má */
+  const tv=SOL.triv,main=SOL.name,info=[];
+  if(tv&&tv!==SOL.name&&!SOL.poly)info.push(`Triviálně: ${tv}`);
   say('ok',S.helped?'Správný název:':'Správně.','');$('#fbM').innerHTML=`<b>${esc(main)}</b>`+(info.length?`<span class="fbx">${esc(info.join(' '))}</span>`:'');$('#fbM').classList.remove('hide');
   paintHead();
 }
